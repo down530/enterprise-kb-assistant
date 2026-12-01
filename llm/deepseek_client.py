@@ -6,12 +6,12 @@ from langchain_openai import ChatOpenAI
 from config.settings import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
 
 
-def get_llm(temperature: float = 0.3, max_tokens: int = 1024) -> ChatOpenAI:
+def get_llm(temperature: float = 0.1, max_tokens: int = 1024) -> ChatOpenAI:
     """
     创建 DeepSeek LLM 实例。
 
     Args:
-        temperature: 随机性，越低越确定（推荐 0.3 以获得准确事实性回答）
+        temperature: 随机性，越低越确定（推荐 0.1 以获得准确事实性回答）
         max_tokens: 最大生成长度
 
     Returns:
