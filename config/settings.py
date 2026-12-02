@@ -21,7 +21,7 @@ os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 os.environ.setdefault("NO_PROXY", "hf-mirror.com,huggingface.co,cdn-lfs.huggingface.co,cas-bridge.xethub.hf.co")
 
 # ── Embedding ──
-EMBEDDING_MODEL_NAME = "BAAI/bge-large-zh-v1.5"
+EMBEDDING_MODEL_NAME = r"D:\Download\bge-large-zh-v1.5"
 EMBEDDING_DIM = 1024
 
 # ── 向量数据库 ──

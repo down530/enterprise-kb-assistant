@@ -23,7 +23,13 @@ class KnowledgeBaseService:
 
     def __init__(self, vector_store: VectorStoreManager = None):
         self.vector_store = vector_store or VectorStoreManager()
-        self.rag_chain = RAGChain(self.vector_store)
+        self._rag_chain = None
+
+    @property
+    def rag_chain(self) -> RAGChain:
+        if self._rag_chain is None:
+            self._rag_chain = RAGChain(self.vector_store)
+        return self._rag_chain
 
     # ── 知识库管理 ──
 
