@@ -21,18 +21,7 @@ CITATION_TEMPLATE = """## 参考资料
 
 {question}"""
 
-RESPONSE_FORMAT = """## 回答
-
-{answer}
-
-## 来源
-
-{sources}"""
-
-
-def build_system_prompt() -> str:
-    """返回系统提示词"""
-    return SYSTEM_PROMPT
+MAX_HISTORY_MESSAGES = 6
 
 
 def build_user_prompt(
@@ -60,7 +49,7 @@ def build_user_prompt(
     if conversation_history:
         history_lines = [
             f"{turn['role']}: {turn['content']}"
-            for turn in conversation_history[-6:]
+            for turn in conversation_history[-MAX_HISTORY_MESSAGES:]
             if turn.get("role") in {"user", "assistant"}
         ]
         if history_lines:

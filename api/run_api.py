@@ -12,8 +12,9 @@ from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
 from config.settings import API_HOST, API_PORT, FRONTEND_ORIGIN
+from kb_core.vector_store import VectorStoreManager
 from rbac.models import DEMO_USERS
-from services.kb_service import KnowledgeBaseService
+from rag.chain import RAGChain
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +27,8 @@ class ChatRequest(BaseModel):
 
 
 @lru_cache(maxsize=1)
-def get_kb_service() -> KnowledgeBaseService:
-    return KnowledgeBaseService()
+def get_rag_chain() -> RAGChain:
+    return RAGChain(VectorStoreManager())
 
 
 app = FastAPI(title="Enterprise Knowledge Base Assistant API", version="1.0.0")
@@ -58,7 +59,7 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
     async def events() -> AsyncIterator[str]:
         try:
             yield _event({"type": "status", "message": "正在分析问题"})
-            chain = get_kb_service().rag_chain
+            chain = get_rag_chain()
             result = None
             async for node, update in chain.stream(
                 question=payload.question.strip(),

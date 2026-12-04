@@ -44,7 +44,8 @@ class VectorStoreManager:
     def add_documents(
         self,
         documents: list[Document],
-        embeddings: list[list[float]] = None,
+        embeddings: list[list[float]] | None = None,
+        chunk_offset: int = 0,
     ) -> int:
         """
         批量添加文档片段到向量库。
@@ -52,6 +53,7 @@ class VectorStoreManager:
         Args:
             documents: langchain Document 列表
             embeddings: 对应的向量列表，形状 [N, dim]。若为 None 则跳过。
+            chunk_offset: 当前批次在原文档片段中的起始索引。
 
         Returns:
             实际添加的数量
@@ -63,14 +65,16 @@ class VectorStoreManager:
         metadatas = []
         texts = []
 
-        for doc in documents:
+        for index, doc in enumerate(documents):
             source_id = doc.metadata.get("source_id", "unknown")
-            doc_id = f"{source_id}_chunk_{len(ids):04d}"
+            doc_id = f"{source_id}_chunk_{chunk_offset + index:04d}"
             ids.append(doc_id)
             metadatas.append(doc.metadata)
             texts.append(doc.page_content)
 
-        if embeddings:
+        if embeddings is not None:
+            if len(embeddings) != len(documents):
+                raise ValueError("每个文档片段必须对应一个 embedding")
             self._collection.upsert(
                 ids=ids,
                 embeddings=embeddings,
@@ -128,19 +132,6 @@ class VectorStoreManager:
 
         return documents, distances
 
-    def delete_by_source(self, source_id: str) -> int:
-        """
-        删除指定 source_id 的所有文档片段。
-        """
-        results = self._collection.get(
-            where={"source_id": source_id},
-            include=["metadatas"],
-        )
-        ids_to_delete = results["ids"]
-        if ids_to_delete:
-            self._collection.delete(ids=ids_to_delete)
-        return len(ids_to_delete)
-
     def list_documents(self) -> list[dict]:
         """
         列出知识库中所有唯一的源文档。
@@ -150,7 +141,7 @@ class VectorStoreManager:
         if not all_docs["metadatas"]:
             return []
 
-        for i, meta in enumerate(all_docs["metadatas"]):
+        for meta in all_docs["metadatas"]:
             sid = meta.get("source_id", "")
             if sid not in source_map:
                 source_map[sid] = {

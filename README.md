@@ -13,7 +13,7 @@
 ## 技术架构
 
 ```
-用户上传文档 → 解析(5种格式) → 文本切分(500字/片) → BGE向量化(1024维) → ChromaDB存储
+本地文档 → 解析(5种格式) → 文本切分(500字/片) → BGE向量化 → ChromaDB存储
                                                                  ↓
 用户提问 → LangGraph StateGraph 编排
     │
@@ -38,7 +38,7 @@
 | LLM | DeepSeek (`deepseek-chat`) | OpenAI 兼容接口，通过 LangChain ChatOpenAI 调用 |
 | Embedding | BAAI/bge-large-zh-v1.5 | 本地 CPU 运行，优先从缓存加载 |
 | 向量数据库 | ChromaDB | 纯向量存储模式，cosine 距离，持久化到 `chroma_db/` |
-| RAG 框架 | LangChain + LangGraph | StateGraph 有向图编排，InMemorySaver 跨轮次记忆 |
+| RAG 框架 | LangChain + LangGraph | StateGraph 有向图编排，进程内会话记忆（最多 128 个会话） |
 | Self-RAG | 双层反思回路 | 第一层：检索层相关性评分；第二层：生成层答案充分性评估 |
 | 后端 API | FastAPI | RESTful 接口 + SSE 状态、校验后回答分块和来源事件（`text/event-stream`） |
 | 前端 | Next.js 15 + React 19 + Tailwind CSS | App Router，客户端组件 SSE 流式渲染 |
@@ -63,7 +63,7 @@ START → rewrite(可选) → search → grade → generate → judge → finali
 ```
 
 - **retry_count**：记录反思触发的查询改写次数，达到 `MAX_RETRIES=2` 后停止循环
-- **跨轮次记忆**：`InMemorySaver` Checkpointer + 按演示用户隔离的 `thread_id`
+- **跨轮次记忆**：按演示用户隔离的 `thread_id`，仅保留最近 6 条消息和最多 128 个会话
 
 ---
 
@@ -72,7 +72,7 @@ START → rewrite(可选) → search → grade → generate → judge → finali
 ```
 enterprise-kb-assistant/
 ├── config/
-│   └── settings.py              # 全局配置（API Key/模型/阈值/用户等）
+│   └── settings.py              # 全局配置（API Key/模型/阈值等）
 ├── kb_core/                     # 知识库核心管道
 │   ├── ingest.py                # 多格式文档解析器（含部门映射 dept_map）
 │   ├── chunking.py              # 文本切分（RecursiveCharacterTextSplitter）
@@ -82,31 +82,27 @@ enterprise-kb-assistant/
 │   └── deepseek_client.py       # DeepSeek API 封装（异步 + 同步兼容）
 ├── rag/                         # RAG 链路 & LangGraph 状态图
 │   ├── graph.py                 # LangGraph StateGraph 核心编排（Self-RAG 两层反思）
-│   ├── chain.py                 # RAGChain 薄封装层（兼容旧接口）
+│   ├── chain.py                 # 同步兼容接口和 FastAPI 异步接口
 │   ├── prompt_templates.py      # 系统提示词 + 引用模板
 │   ├── safety.py                # 安全护栏（相关性阈值检查 + 兜底回复）
 │   ├── query_rewriter.py        # LLM 查询改写（口语化→检索关键词）
 ├── rbac/                        # 权限控制
 │   ├── models.py                # 用户/部门数据模型（含 4 个预置演示用户）
-│   └── engine.py                # RBAC 过滤引擎
-├── services/
-│   └── kb_service.py            # 高层编排服务
 ├── api/
 │   └── run_api.py               # FastAPI SSE 问答接口
 ├── frontend/                    # Next.js 15 + Tailwind CSS 前端
 │   ├── src/app/page.tsx          # 聊天界面（SSE 分块渲染）
 │   └── package.json              # Next.js + React 19 + Tailwind CSS
-├── ui/
-│   └── app.py                   # [旧版] Streamlit 三 Tab 演示界面
 ├── scripts/
 │   ├── seed_real_data.py        # 基于真实模板生成 6 份增强文档（21,000 字）
-│   ├── seed_demo_data.py        # [旧] 原始合成数据生成脚本（已弃用）
 │   └── build_kb.py              # 一键知识库构建（支持 --force / --data-dir）
 ├── tests/
 │   ├── test_ingest.py           # 文档解析 + 切分测试（4 项）
-│   └── test_rag_chain.py        # RAG + RBAC 端到端测试（5 项）
-├── data/synthetic/              # 6 份知识库文档（.md 格式）
-├── chroma_db/                   # ChromaDB 持久化数据（52 chunks）
+│   ├── test_rag_chain.py        # RAG + RBAC 端到端测试（4 项）
+│   ├── test_graph.py            # Self-RAG 反思循环测试
+│   └── test_api.py              # FastAPI SSE 接口测试
+├── data/synthetic/              # 示例知识库文档
+├── chroma_db/                   # ChromaDB 持久化数据
 ├── .env                         # 环境变量（API Key，不入版本控制）
 ├── .env.example                 # 环境变量模板
 ├── requirements.txt             # Python 依赖清单
@@ -126,7 +122,7 @@ enterprise-kb-assistant/
 | `org_structure.md` | ~3,200 | Engineering, IT, HR, Finance | 公司法治理框架 + 行业组织设计 |
 | `information_security.md` | ~4,000 | IT, Engineering, HR, Finance | 网络安全法 + GB/T 36626 + GB 17859 |
 
-> **总计：** 6 份文档 / ~21,000 字 / 52 个检索片段（chunks）
+> 当前知识库构建结果：9 个源文件 / 53 个检索片段（chunks）
 
 ---
 
@@ -152,8 +148,7 @@ enterprise-kb-assistant/
 - ✅ **安全护栏** — 相关度 < 0.45 自动拒答，返回兜底提示
 - ✅ **FastAPI SSE 流式传输** — 推送节点状态、反思通过后的回答分块和引用来源
 - ✅ **Next.js 前端** — App Router + Tailwind CSS，SSE 客户端流式渲染
-- ✅ **跨轮次对话记忆** — LangGraph InMemorySaver + thread_id 持久化上下文
-- ✅ **知识库增量管理** — 支持上传新文档实时索引
+- ✅ **跨轮次对话记忆** — 有界进程内历史缓存 + thread_id，限制历史消息和会话数量
 
 ---
 
@@ -184,14 +179,16 @@ enterprise-kb-assistant/
 ### 1. 安装依赖
 
 ```bash
-pip install -r requirements.txt
-cd frontend && npm install
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+Set-Location frontend
+npm install
 ```
 
 ### 2. 配置 API Key
 
 ```bash
-cp .env.example .env
+Copy-Item .env.example .env
 # 编辑 .env，填入 DEEPSEEK_API_KEY=sk-xxxx
 ```
 
@@ -199,50 +196,54 @@ cp .env.example .env
 
 ```bash
 # 生成 6 份基于真实制度模板的企业文档（约 21,000 字）
-python scripts/seed_real_data.py
+.\.venv\Scripts\python.exe scripts\seed_real_data.py
 
 # 强制重建 ChromaDB 向量库（首次需下载 BGE 模型 ~1.3GB）
-python scripts/build_kb.py --force
+.\.venv\Scripts\python.exe scripts\build_kb.py --force
 ```
 
 ### 4. 启动服务
 
 ```bash
-# 启动 FastAPI 后端（端口 8000，SSE 问答）
-python -m api.run_api
+# 启动 FastAPI 后端（端口 8000，SSE 问答；在项目根目录运行）
+.\.venv\Scripts\python.exe -m api.run_api
 
 # 启动 Next.js 前端（端口 3000）
-cd frontend
-npm install
+Set-Location frontend
 npm run dev
 ```
 
 浏览器打开 `http://localhost:3000`
 
-> 旧版 Streamlit 界面仍可使用：`streamlit run ui/app.py`
-
 ---
 
 ## 运行测试
 
+自动化测试需要单独安装 pytest（不属于运行时依赖）：
+
+```bash
+uv pip install --python .venv\Scripts\python.exe pytest
+```
+
 ```bash
 # 文档解析 + 切分测试（4 项）
-python tests/test_ingest.py
+.\.venv\Scripts\python.exe tests\test_ingest.py
 
-# RAG + RBAC 端到端测试（5 项）
-python tests/test_rag_chain.py
+# RAG + RBAC 端到端测试（4 项）
+.\.venv\Scripts\python.exe tests\test_rag_chain.py
 
-# Self-RAG / FastAPI SSE 单元测试（不调用外部 LLM）
-python -m pytest tests/test_graph.py tests/test_api.py -q
+# Self-RAG / FastAPI SSE / 向量批处理单元测试
+.\.venv\Scripts\python.exe -m pytest tests\test_graph.py tests\test_api.py tests\test_vector_store.py -q
 ```
 
 | 测试文件 | 项目 | 验证内容 |
 |---------|------|---------|
 | `test_ingest.py` | 4 项 | md 解析(员工手册/报销/IT运维) + 文本切分 |
-| `test_rag_chain.py` | 5 项 | HR 查询请假 / IT 查询报修 / RBAC 越权拦截 / 无关问题兜底 / 用户模型 |
-| `test_graph.py` | 4 项 | 检索层与生成层反思重试 / 重试上限 / 会话记忆 |
+| `test_rag_chain.py` | 4 项 | HR 查询请假 / IT 查询报修 / RBAC 越权拦截 / 无关问题兜底 |
+| `test_graph.py` | 7 项 | 检索层与生成层反思重试 / 重试上限 / 流式会话记忆与内存上限 |
 | `test_api.py` | 2 项 | SSE 事件协议 / 拒绝未知演示身份 |
-| **总计** | **15 项** | **旧版 RAG 集成测试需本地模型和 API Key** |
+| `test_vector_store.py` | 1 项 | 分批写入保持片段 ID 连续 |
+| **总计** | **18 项** | **RAG 集成测试需本地模型和 API Key** |
 
 ---
 
@@ -277,12 +278,12 @@ python -m pytest tests/test_graph.py tests/test_api.py -q
 | 限制 | 影响 | 缓解措施 |
 |------|------|---------|
 | 演示用户选择不是身份认证 | 可通过 API 请求伪造演示身份，不适用于公网或生产环境 | 部署前接入 SSO/JWT，并在服务端验证用户身份和部门权限 |
-| Windows GBK 编码 | 终端输出中文可能乱码 | 代码中避免使用 emoji；Streamlit 界面不受影响 |
+| Windows 终端编码 | 终端输出中文可能乱码 | 使用 UTF-8 终端编码 |
 | 外部网站安全策略拦截 | 无法直接下载 docx/pdf 原始文件 | 基于搜索获取的公开文本内容编写 markdown |
 | HuggingFace 代理/SSL 错误 | 无法在线获取数据集和模型 | BGE 模型已缓存本地；数据不依赖外部下载 |
 | ChromaDB 文件锁 | 重建知识库时可能报 PermissionError | 关闭所有 Python 进程后重试；使用 `--force` 参数 |
 | DeepSeek API 依赖网络 | 离线环境无法生成回答 | 检索结果仍可返回，但无 LLM 生成回答 |
-| InMemorySaver | 重启后跨轮次记忆丢失 | 可替换为 SQLiteSaver 实现持久化 |
+| 进程内会话缓存 | 重启后跨轮次记忆丢失；每会话保留最近 6 条消息，最多缓存 128 个会话 | 需要持久化时可替换为 SQLiteSaver |
 
 ---
 

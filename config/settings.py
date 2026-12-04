@@ -22,7 +22,6 @@ os.environ.setdefault("NO_PROXY", "hf-mirror.com,huggingface.co,cdn-lfs.huggingf
 
 # ── Embedding ──
 EMBEDDING_MODEL_NAME = r"D:\Download\bge-large-zh-v1.5"
-EMBEDDING_DIM = 1024
 
 # ── 向量数据库 ──
 CHROMA_PERSIST_DIR = str(PROJECT_ROOT / "chroma_db")
@@ -41,12 +40,3 @@ MAX_RETRIES = 2
 API_HOST = os.getenv("API_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("API_PORT", "8000"))
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
-
-# ── 演示界面 ──
-DEMO_USER_MAP = {
-    "张三": {"department": "hr", "role": "employee"},
-    "李四": {"department": "it", "role": "employee"},
-    "王五": {"department": "finance", "role": "manager"},
-    "赵六": {"department": "admin", "role": "admin"},
-}
-ADMIN_DEPARTMENTS = ["admin"]  # admin 可见全部文档

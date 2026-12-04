@@ -18,6 +18,8 @@ from kb_core.chunking import chunk_document
 from kb_core.embedding import LocalEmbeddingModel
 from kb_core.vector_store import VectorStoreManager
 
+EMBEDDING_BATCH_SIZE = 32
+
 
 def build_knowledge_base(data_dir: str = None, force_rebuild: bool = False):
     if data_dir is None:
@@ -27,7 +29,12 @@ def build_knowledge_base(data_dir: str = None, force_rebuild: bool = False):
 
     if not data_dir.exists():
         print(f"[ERROR] 目录不存在: {data_dir}")
-        print("请先运行: python scripts/seed_demo_data.py")
+        print("请先运行: python scripts/seed_real_data.py")
+        sys.exit(1)
+
+    files = sorted(path for path in data_dir.iterdir() if path.is_file())
+    if not files:
+        print(f"[ERROR] 目录中没有文件: {data_dir}")
         sys.exit(1)
 
     # 强制重建
@@ -40,23 +47,11 @@ def build_knowledge_base(data_dir: str = None, force_rebuild: bool = False):
 
     # 初始化
     store = VectorStoreManager()
-    embed_model = LocalEmbeddingModel()
-
     print(f"[INFO] 向量库: {store.persist_directory}")
     print(f"[INFO] Embedding 模型加载中...")
-
-    # 扫描文档
-    files = sorted(data_dir.glob("*"))
-    if not files:
-        print(f"[ERROR] 目录为空: {data_dir}")
-        sys.exit(1)
-
-    total_chunks = 0
-    total_docs = 0
+    embed_model = LocalEmbeddingModel()
 
     for f in files:
-        if not f.is_file():
-            continue
         try:
             # 1. 解析
             text, metadata = parse_document(f)
@@ -64,15 +59,15 @@ def build_knowledge_base(data_dir: str = None, force_rebuild: bool = False):
             # 2. 切分
             chunks = chunk_document(text, metadata)
 
-            # 3. 批量向量化
-            chunk_texts = [c.page_content for c in chunks]
-            embeddings = embed_model.encode(chunk_texts).tolist()
+            # 3. 分批向量化并存储，避免一次保留整篇文档的向量矩阵
+            for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+                batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
+                embeddings = embed_model.encode(
+                    [chunk.page_content for chunk in batch]
+                ).tolist()
+                store.add_documents(batch, embeddings, chunk_offset=start)
 
-            # 4. 存储（带向量）
-            count = store.add_documents(chunks, embeddings=embeddings)
-            total_chunks += count
-            total_docs += 1
-            print(f"  [OK] {f.name} -> {count} 个片段")
+            print(f"  [OK] {f.name} -> {len(chunks)} 个片段")
         except Exception as e:
             print(f"  [FAIL] {f.name}: {e}")
 
@@ -83,7 +78,7 @@ def build_knowledge_base(data_dir: str = None, force_rebuild: bool = False):
     print(f"  文档数: {stats['total_documents']}")
     print(f"  总片段数: {stats['total_chunks']}")
     print(f"{'=' * 50}")
-    print(f"\n下一步: streamlit run ui/app.py")
+    print("\n下一步: python -m api.run_api")
 
 
 if __name__ == "__main__":

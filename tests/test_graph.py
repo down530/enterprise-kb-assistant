@@ -11,7 +11,7 @@ class FakeVectorStore:
         self.distances = iter(distances)
         self.search_count = 0
 
-    def search(self, query_vector, top_k, department):
+    def search(self, _query_vector, _top_k, _department):
         self.search_count += 1
         distance = next(self.distances)
         return [Document(page_content="员工年假申请需通过系统提交。", metadata={"filename": "policy.md"})], [distance]
@@ -23,15 +23,15 @@ class FakeEmbedding:
         def tolist():
             return [0.1, 0.2]
 
-    def encode_single(self, text):
+    def encode_single(self, _text):
         return self.Vector()
 
 
 class FakeGraph(SelfRAGGraph):
-    async def _generate_node(self, state):
+    async def _generate_node(self, _state):
         return {"answer": "员工年假申请需通过系统提交。[来源: policy.md]"}
 
-    async def _judge_node(self, state):
+    async def _judge_node(self, _state):
         return {"relevant": True, "reflection": ""}
 
 
@@ -68,7 +68,7 @@ class RetryOnceJudgeGraph(FakeGraph):
         super().__init__(vector_store, embedding_model, max_retries)
         self.judge_calls = 0
 
-    async def _judge_node(self, state):
+    async def _judge_node(self, _state):
         self.judge_calls += 1
         if self.judge_calls == 1:
             return {"relevant": False, "reflection": "答案需要补充"}
@@ -100,7 +100,7 @@ class HistoryGraph(FakeGraph):
         return {"answer": "年假申请应通过系统提交。"}
 
 
-def test_checkpointer_preserves_history_per_thread():
+def test_conversation_history_is_preserved_per_thread():
     store = FakeVectorStore([0.1, 0.1])
     graph = HistoryGraph(store, FakeEmbedding())
 
@@ -125,3 +125,61 @@ def test_checkpointer_preserves_history_per_thread():
         "role": "user",
         "content": "年假怎么申请？",
     }
+
+
+def test_stream_preserves_history_per_thread():
+    graph = HistoryGraph(FakeVectorStore([0.1, 0.1]), FakeEmbedding())
+
+    async def stream_twice():
+        for question in ("年假怎么申请？", "需要走什么流程？"):
+            async for _ in graph.astream(
+                question,
+                "hr",
+                use_query_rewrite=False,
+                thread_id="stream-conversation",
+            ):
+                pass
+
+    asyncio.run(stream_twice())
+
+    assert graph.observed_history[1][0] == {
+        "role": "user",
+        "content": "年假怎么申请？",
+    }
+
+
+def test_conversation_history_is_limited_to_prompt_context():
+    graph = HistoryGraph(FakeVectorStore([0.1] * 5), FakeEmbedding())
+
+    async def ask_five_times():
+        for index in range(5):
+            await graph.ainvoke(
+                f"问题{index}",
+                "hr",
+                use_query_rewrite=False,
+                thread_id="bounded-history",
+            )
+
+    asyncio.run(ask_five_times())
+
+    assert len(graph.observed_history[-1]) == 6
+    assert graph.observed_history[-1][0] == {
+        "role": "user",
+        "content": "问题1",
+    }
+
+
+def test_conversation_history_evicts_old_threads(monkeypatch):
+    monkeypatch.setattr("rag.graph.MAX_CACHED_THREADS", 1)
+    graph = HistoryGraph(FakeVectorStore([0.1, 0.1, 0.1]), FakeEmbedding())
+
+    async def ask_across_threads():
+        await graph.ainvoke("第一个会话", "hr", use_query_rewrite=False, thread_id="first")
+        await graph.ainvoke("第二个会话", "hr", use_query_rewrite=False, thread_id="second")
+        await graph.ainvoke("继续第一个会话", "hr", use_query_rewrite=False, thread_id="first")
+
+    asyncio.run(ask_across_threads())
+
+    assert graph.observed_history[0] == []
+    assert graph.observed_history[1] == []
+    assert graph.observed_history[2] == []

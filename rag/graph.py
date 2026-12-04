@@ -1,17 +1,20 @@
 """LangGraph Self-RAG graph with retrieval and answer reflection loops."""
 import asyncio
+from collections import OrderedDict
+from threading import Lock
 from typing import AsyncIterator, TypedDict
 
 from langchain_core.documents import Document
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from config.settings import MAX_RETRIES, RETRIEVE_TOP_K
 from kb_core.embedding import LocalEmbeddingModel
 from llm.deepseek_client import generate_answer, get_llm
-from rag.prompt_templates import build_system_prompt, build_user_prompt
+from rag.prompt_templates import MAX_HISTORY_MESSAGES, SYSTEM_PROMPT, build_user_prompt
 from rag.query_rewriter import rewrite_query
 from rag.safety import check_relevance, format_sources, get_fallback_response
+
+MAX_CACHED_THREADS = 128
 
 
 class RAGState(TypedDict, total=False):
@@ -43,7 +46,9 @@ class SelfRAGGraph:
         self.vector_store = vector_store
         self.embedding_model = embedding_model or LocalEmbeddingModel()
         self.max_retries = max_retries
-        self.system_prompt = build_system_prompt()
+        self.system_prompt = SYSTEM_PROMPT
+        self._histories: OrderedDict[str, list[dict[str, str]]] = OrderedDict()
+        self._history_lock = Lock()
 
         workflow = StateGraph(RAGState)
         workflow.add_node("rewrite", self._rewrite_node)
@@ -74,7 +79,7 @@ class SelfRAGGraph:
         )
         workflow.add_edge("fallback", "finalize")
         workflow.add_edge("finalize", END)
-        self.app = workflow.compile(checkpointer=MemorySaver())
+        self.app = workflow.compile()
 
     async def ainvoke(
         self,
@@ -83,11 +88,10 @@ class SelfRAGGraph:
         use_query_rewrite: bool = True,
         thread_id: str | None = None,
     ) -> dict:
-        config = self._config(thread_id)
-        result = await self.app.ainvoke(
-            self._initial_state(question, department, use_query_rewrite),
-            config=config,
-        )
+        state = self._initial_state(question, department, use_query_rewrite)
+        state["conversation_history"] = self._get_history(thread_id)
+        result = await self.app.ainvoke(state)
+        self._remember_history(thread_id, result)
         return self._public_result(result)
 
     async def astream(
@@ -99,14 +103,12 @@ class SelfRAGGraph:
     ) -> AsyncIterator[tuple[str, dict]]:
         """Yield completed graph-node updates for progress reporting over SSE."""
         state = self._initial_state(question, department, use_query_rewrite)
-        async for update in self.app.astream(
-            state,
-            config=self._config(thread_id),
-            stream_mode="updates",
-        ):
+        state["conversation_history"] = self._get_history(thread_id)
+        async for update in self.app.astream(state, stream_mode="updates"):
             for node, values in update.items():
                 state.update(values)
                 yield node, values
+        self._remember_history(thread_id, state)
         yield "result", self._public_result(state)
 
     async def _rewrite_node(self, state: RAGState) -> dict:
@@ -181,7 +183,7 @@ class SelfRAGGraph:
             or "答案未通过充分性评估",
         }
 
-    async def _fallback_node(self, state: RAGState) -> dict:
+    async def _fallback_node(self, _state: RAGState) -> dict:
         return {"answer": get_fallback_response(), "fallback": True}
 
     async def _finalize_node(self, state: RAGState) -> dict:
@@ -199,7 +201,7 @@ class SelfRAGGraph:
             "sources": format_sources(state.get("docs", [])) if not fallback else "",
             "fallback": fallback,
             "query_used": state.get("query_text", state["question"]),
-            "conversation_history": history[-12:],
+            "conversation_history": history[-MAX_HISTORY_MESSAGES:],
         }
 
     def _route_grade(self, state: RAGState) -> str:
@@ -238,11 +240,26 @@ class SelfRAGGraph:
             "reflection": "",
         }
 
-    @staticmethod
-    def _config(thread_id: str | None) -> dict:
-        import uuid
+    def _get_history(self, thread_id: str | None) -> list[dict[str, str]]:
+        if not thread_id:
+            return []
+        with self._history_lock:
+            history = self._histories.get(thread_id)
+            if history is None:
+                return []
+            self._histories.move_to_end(thread_id)
+            return list(history)
 
-        return {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
+    def _remember_history(self, thread_id: str | None, state: dict) -> None:
+        if not thread_id:
+            return
+        with self._history_lock:
+            self._histories[thread_id] = list(
+                state.get("conversation_history", [])[-MAX_HISTORY_MESSAGES:]
+            )
+            self._histories.move_to_end(thread_id)
+            while len(self._histories) > MAX_CACHED_THREADS:
+                self._histories.popitem(last=False)
 
     @staticmethod
     def _public_result(state: dict) -> dict:

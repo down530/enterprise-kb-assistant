@@ -17,12 +17,8 @@ class FakeChain:
         }
 
 
-class FakeService:
-    rag_chain = FakeChain()
-
-
 def test_chat_stream_emits_answer_and_completion(monkeypatch):
-    monkeypatch.setattr(run_api, "get_kb_service", lambda: FakeService())
+    monkeypatch.setattr(run_api, "get_rag_chain", FakeChain)
     client = TestClient(run_api.app)
 
     response = client.post(

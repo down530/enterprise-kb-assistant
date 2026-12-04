@@ -2,7 +2,7 @@
 安全护栏模块
 负责：相关性阈值检查、拒答策略
 """
-from config.settings import RETRIEVE_TOP_K, RELEVANCE_THRESHOLD
+from config.settings import RELEVANCE_THRESHOLD
 
 
 def check_relevance(similarity_scores: list[float]) -> bool:

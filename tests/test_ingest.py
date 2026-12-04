@@ -3,6 +3,8 @@
 """
 import sys
 from pathlib import Path
+import tempfile
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from kb_core.ingest import parse_document
@@ -10,40 +12,31 @@ from kb_core.chunking import chunk_document
 from config.settings import CHUNK_SIZE, CHUNK_OVERLAP
 
 
-def test_parse_docx():
-    f = Path("data/synthetic/employee_handbook.md")
-    if not f.exists():
-        print("[SKIP] employee_handbook.md 不存在")
-        return
+def test_parse_markdown(tmp_path):
+    f = tmp_path / "employee_handbook.md"
+    f.write_text("# 员工手册\n请假流程说明。", encoding="utf-8")
     text, meta = parse_document(f)
-    assert len(text) > 100, f"文本太短: {len(text)}"
+    assert "请假流程" in text
     assert meta["filename"] == "employee_handbook.md"
     assert "hr" in meta["access_scope"]
-    print(f"[PASS] md 解析(员工手册): {len(text)} 字符, meta={meta}")
 
 
-def test_parse_md():
-    f = Path("data/synthetic/reimbursement_guide.md")
-    if not f.exists():
-        print("[SKIP] reimbursement_guide.md 不存在")
-        return
+def test_parse_txt(tmp_path):
+    f = tmp_path / "it_troubleshooting.txt"
+    f.write_text("网络故障处理流程。", encoding="utf-8")
     text, meta = parse_document(f)
-    assert len(text) > 100
-    assert meta["filetype"] == "md"
-    assert "finance" in meta["access_scope"]
-    print(f"[PASS] md 解析: {len(text)} 字符")
-
-
-def test_parse_txt():
-    f = Path("data/synthetic/it_management.md")
-    if not f.exists():
-        print("[SKIP] it_management.md 不存在")
-        return
-    text, meta = parse_document(f)
-    assert len(text) > 100
-    assert meta["filetype"] == "md"
+    assert "网络故障" in text
+    assert meta["filetype"] == "txt"
     assert "it" in meta["access_scope"]
-    print(f"[PASS] md 解析(IT运维): {len(text)} 字符")
+
+
+def test_unsupported_format(tmp_path):
+    try:
+        parse_document(tmp_path / "unsupported.bin")
+    except ValueError as error:
+        assert "不支持的文件格式" in str(error)
+    else:
+        raise AssertionError("unsupported file format should raise ValueError")
 
 
 def test_chunking():
@@ -58,8 +51,10 @@ def test_chunking():
 
 
 if __name__ == "__main__":
-    test_parse_docx()
-    test_parse_md()
-    test_parse_txt()
-    test_chunking()
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_path = Path(temp_dir)
+        test_parse_markdown(temp_path)
+        test_parse_txt(temp_path)
+        test_unsupported_format(temp_path)
+        test_chunking()
     print("\n[PASS] 全部测试通过")

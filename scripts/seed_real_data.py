@@ -9,8 +9,6 @@
 Usage:
     python scripts/seed_real_data.py
 """
-import json
-import subprocess
 from pathlib import Path
 
 

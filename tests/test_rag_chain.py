@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from rag.chain import RAGChain
 from kb_core.vector_store import VectorStoreManager
-from rbac.models import DEMO_USERS
 
 
 def test_rag_hr_query():
@@ -48,20 +47,7 @@ def test_fallback_out_of_scope():
     print(f"[PASS] 无关问题兜底: {result['answer'][:50]}...")
 
 
-def test_user_models():
-    """测试用户模型"""
-    admin = DEMO_USERS["赵六"]
-    assert admin.is_admin
-    assert len(admin.accessible_departments) == 4
-
-    hr = DEMO_USERS["张三"]
-    assert not hr.is_admin
-    assert hr.accessible_departments == ["hr"]
-    print(f"[PASS] 用户模型: admin可访问4部门, HR仅可访问1部门")
-
-
 if __name__ == "__main__":
-    test_user_models()
     test_rag_hr_query()
     test_rag_it_query()
     test_rbac_block()

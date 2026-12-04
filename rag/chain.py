@@ -3,15 +3,12 @@ import asyncio
 import concurrent.futures
 
 from kb_core.embedding import LocalEmbeddingModel
-from kb_core.chunking import chunk_document
-from kb_core.ingest import parse_document
 from rag.graph import SelfRAGGraph
 
 
 class RAGChain:
     """
-    Retains the synchronous interface used by Streamlit while exposing async
-    methods for the FastAPI service.
+    Synchronous compatibility interface plus async methods for FastAPI.
     """
 
     def __init__(self, vector_store):
@@ -86,17 +83,3 @@ class RAGChain:
                 return executor.submit(asyncio.run, awaitable).result(timeout=120)
         except RuntimeError:
             return asyncio.run(awaitable)
-
-    def ingest_document(self, file_path, metadata: dict = None) -> int:
-        """
-        解析、切分、嵌入并存储单个文档。
-
-        Returns:
-            插入的 chunk 数量
-        """
-        text, doc_metadata = parse_document(file_path)
-        if metadata:
-            doc_metadata.update(metadata)
-
-        chunks = chunk_document(text, doc_metadata)
-        return self.vector_store.add_documents(chunks)

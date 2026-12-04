@@ -1,7 +1,6 @@
 """
 DeepSeek API 封装 — 使用 OpenAI 兼容接口
 """
-import os
 from langchain_openai import ChatOpenAI
 from config.settings import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
 

@@ -25,4 +25,4 @@ def chunk_document(text: str, metadata: dict) -> list[Document]:
         separators=["\n\n", "\n", "。", ".", " ", ""],
     )
     docs = splitter.create_documents([text], metadatas=[metadata])
-    return list(docs)
+    return docs

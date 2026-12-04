@@ -32,30 +32,13 @@ def parse_docx(file_path: Path) -> str:
 def parse_pdf(file_path: Path) -> str:
     """解析 PDF 文档，逐页提取文本"""
     pages = []
-    # 优先使用 pdfplumber
-    try:
-        import pdfplumber
-        with pdfplumber.open(str(file_path)) as pdf:
-            for i, page in enumerate(pdf.pages):
-                text = page.extract_text()
-                if text:
-                    pages.append(f"[第 {i+1} 页] {text}")
-    except ImportError:
-        # 备用：PyMuPDF (fitz)
-        try:
-            import fitz
-            doc = fitz.open(str(file_path))
-            for i, page in enumerate(doc):
-                text = page.get_text()
-                if text.strip():
-                    pages.append(f"[第 {i+1} 页] {text}")
-            doc.close()
-        except ImportError:
-            # 最后手段：直接当二进制文件跳过（演示中可用 .md 代替 .pdf）
-            raise RuntimeError(
-                "未找到 PDF 解析库 (pdfplumber / pymupdf)。"
-                "考勤制度示例已改用 .md 格式，不影响整体演示。"
-            )
+    import pdfplumber
+
+    with pdfplumber.open(str(file_path)) as pdf:
+        for i, page in enumerate(pdf.pages):
+            text = page.extract_text()
+            if text:
+                pages.append(f"[第 {i+1} 页] {text}")
     return "\n".join(pages)
 
 
