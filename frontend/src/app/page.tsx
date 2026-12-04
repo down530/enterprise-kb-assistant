@@ -2,38 +2,42 @@
 
 import { FormEvent, useRef, useState } from "react";
 
-type Source = { filename: string; preview: string };
+type Strategy = "baseline" | "dual_reflection";
+type Source = { filename: string; preview: string; source_url: string };
+type Metrics = {
+  elapsed_ms: number;
+  llm_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+};
 type Message = {
   role: "user" | "assistant";
   content: string;
-  userName?: string;
   sources?: Source[];
   fallback?: boolean;
+  metrics?: Metrics;
 };
 type StreamEvent = {
-  type: "status" | "chunk" | "sources" | "done" | "error";
+  type: string;
   message?: string;
   content?: string;
   sources?: Source[];
   fallback?: boolean;
+  elapsed_ms?: number;
+  llm_calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
 };
 
-const USERS = [
-  { name: "张三", department: "HR" },
-  { name: "李四", department: "IT" },
-  { name: "王五", department: "Finance" },
-  { name: "赵六", department: "Admin" },
-];
 const API_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 export default function ChatPage() {
-  const [userName, setUserName] = useState(USERS[0].name);
+  const [strategy, setStrategy] = useState<Strategy>("dual_reflection");
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [threadId, setThreadId] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,15 +45,14 @@ export default function ChatPage() {
     const prompt = question.trim();
     if (!prompt || busy) return;
 
-    const activeUserName = userName;
-    const activeThreadId = threadId || crypto.randomUUID();
-    setThreadId(activeThreadId);
     setQuestion("");
     setBusy(true);
-    setStatus("正在检索知识库并进行 Self-RAG 反思");
+    setStatus(
+      strategy === "baseline" ? "正在运行基础 RAG" : "正在运行双层反思 RAG",
+    );
     setMessages((current) => [
       ...current,
-      { role: "user", content: prompt, userName: activeUserName },
+      { role: "user", content: prompt },
       { role: "assistant", content: "" },
     ]);
 
@@ -59,8 +62,7 @@ export default function ChatPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: prompt,
-          user_name: activeUserName,
-          thread_id: activeThreadId,
+          strategy,
         }),
       });
       if (!response.ok || !response.body) {
@@ -121,6 +123,12 @@ export default function ChatPage() {
         updateLastAssistant(current, (message) => ({
           ...message,
           fallback: event.fallback,
+          metrics: {
+            elapsed_ms: event.elapsed_ms ?? 0,
+            llm_calls: event.llm_calls ?? 0,
+            input_tokens: event.input_tokens ?? 0,
+            output_tokens: event.output_tokens ?? 0,
+          },
         })),
       );
       setStatus("");
@@ -139,7 +147,6 @@ export default function ChatPage() {
   function clearConversation() {
     if (busy) return;
     setMessages([]);
-    setThreadId("");
     setStatus("");
   }
 
@@ -149,25 +156,25 @@ export default function ChatPage() {
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-5 sm:px-9">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">
-              Enterprise knowledge
+              Annual leave RAG study
             </p>
-            <h1 className="mt-1 text-2xl font-bold">企业知识库助手</h1>
+            <h1 className="mt-1 text-2xl font-bold">职工年休假问答研究</h1>
           </div>
           <div className="flex items-center gap-3">
-            <label htmlFor="user" className="text-sm text-slate-500">
-              演示身份
+            <label htmlFor="strategy" className="text-sm text-slate-500">
+              实验方法
             </label>
             <select
-              id="user"
-              value={userName}
-              onChange={(event) => setUserName(event.target.value)}
+              id="strategy"
+              value={strategy}
+              disabled={busy}
+              onChange={(event) =>
+                setStrategy(event.target.value as Strategy)
+              }
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent"
             >
-              {USERS.map((user) => (
-                <option key={user.name} value={user.name}>
-                  {user.name} · {user.department}
-                </option>
-              ))}
+              <option value="baseline">基础 RAG（不反思）</option>
+              <option value="dual_reflection">双层反思 RAG</option>
             </select>
             <button
               type="button"
@@ -188,10 +195,10 @@ export default function ChatPage() {
               </div>
               <h2 className="text-xl font-semibold">有什么可以帮你？</h2>
               <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-                我会先检索你有权限访问的企业资料，再反思检索结果和回答是否充分。
+                使用同一组公开年休假法规资料，对比基础 RAG 与双层反思 RAG。
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
-                {["年假怎么申请？", "公司 WiFi 连不上怎么办？"].map(
+                {["年假怎么申请？", "年中入职，年假如何折算？"].map(
                   (sample) => (
                     <button
                       key={sample}
@@ -238,7 +245,18 @@ export default function ChatPage() {
                         {message.sources.map((source, sourceIndex) => (
                           <li key={`${source.filename}-${sourceIndex}`}>
                             <strong className="text-slate-700">
-                              {source.filename}
+                              {source.source_url ? (
+                                <a
+                                  href={source.source_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="underline"
+                                >
+                                  {source.filename}
+                                </a>
+                              ) : (
+                                source.filename
+                              )}
                             </strong>
                             <p>{source.preview}</p>
                           </li>
@@ -246,10 +264,18 @@ export default function ChatPage() {
                       </ul>
                     </details>
                   )}
+                  {message.metrics && (
+                    <p className="mt-2 text-xs text-slate-400">
+                      {message.metrics.elapsed_ms} ms ·{" "}
+                      {message.metrics.llm_calls} 次 LLM 调用 ·{" "}
+                      {message.metrics.input_tokens +
+                        message.metrics.output_tokens} tokens
+                    </p>
+                  )}
                 </div>
                 {message.role === "user" && (
                   <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-200 text-sm font-semibold text-slate-600">
-                    {(message.userName ?? userName).slice(0, 1)}
+                    问
                   </div>
                 )}
               </article>
@@ -291,7 +317,7 @@ export default function ChatPage() {
             </button>
           </div>
           <p className="mt-3 text-center text-xs text-slate-400">
-            演示身份仅用于本地 RBAC 验证；上线前请接入正式身份认证。
+            实验指标为本次请求统计；API token 用量以模型服务返回为准。
           </p>
         </form>
       </div>

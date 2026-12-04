@@ -13,19 +13,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # ── DeepSeek LLM ──
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
-DEEPSEEK_MODEL = "deepseek-chat"  # 或 "deepseek-reasoner"
-
-# ── HuggingFace 网络配置 ──
-# 解决代理/SSL问题：使用国内镜像 + 禁用代理
-os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
-os.environ.setdefault("NO_PROXY", "hf-mirror.com,huggingface.co,cdn-lfs.huggingface.co,cas-bridge.xethub.hf.co")
+DEEPSEEK_MODEL = "deepseek-chat"
 
 # ── Embedding ──
-EMBEDDING_MODEL_NAME = r"D:\Download\bge-large-zh-v1.5"
+EMBEDDING_MODEL_NAME = os.getenv(
+    "EMBEDDING_MODEL_NAME", r"D:\Download\bge-large-zh-v1.5"
+)
 
 # ── 向量数据库 ──
 CHROMA_PERSIST_DIR = str(PROJECT_ROOT / "chroma_db")
-CHROMA_COLLECTION_NAME = "enterprise_kb"
+CHROMA_COLLECTION_NAME = "annual_leave_study"
 
 # ── 文本切分 ──
 CHUNK_SIZE = 500

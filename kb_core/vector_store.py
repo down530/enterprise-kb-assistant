@@ -30,15 +30,19 @@ class VectorStoreManager:
         self._collection = self._get_or_create_collection()
 
     def _get_or_create_collection(self):
-        """获取或创建 ChromaDB collection（不使用内置 EmbeddingFunction）"""
-        collections = self._client.list_collections()
-        for col in collections:
-            if col.name == self.collection_name:
-                return self._client.get_collection(self.collection_name)
-        # 不传 embedding_function → 纯向量存储
-        return self._client.create_collection(
+        """Get or create the study collection without a built-in embedder."""
+        return self._client.get_or_create_collection(
             self.collection_name,
             metadata={"hnsw:space": "cosine"},
+            embedding_function=None,
+        )
+
+    def reset_collection(self) -> None:
+        self._client.delete_collection(self.collection_name)
+        self._collection = self._client.get_or_create_collection(
+            self.collection_name,
+            metadata={"hnsw:space": "cosine"},
+            embedding_function=None,
         )
 
     def add_documents(
@@ -94,7 +98,6 @@ class VectorStoreManager:
         self,
         query_vector: list[float],
         top_k: int = 5,
-        department: str = None,
     ) -> tuple[list[Document], list[float]]:
         """
         语义搜索。
@@ -102,19 +105,12 @@ class VectorStoreManager:
         Args:
             query_vector: 查询向量（由调用方预计算）
             top_k: 返回结果数量
-            department: 部门名称，用于 RBAC 过滤
-
         Returns:
             (documents, distances) 元组
         """
-        where_filter = None
-        if department and department not in ["admin"]:
-            where_filter = {"access_scope": {"$contains": department}}
-
         results = self._collection.query(
             query_embeddings=[query_vector],
             n_results=top_k,
-            where=where_filter,
             include=["documents", "metadatas", "distances"],
         )
 
@@ -132,35 +128,5 @@ class VectorStoreManager:
 
         return documents, distances
 
-    def list_documents(self) -> list[dict]:
-        """
-        列出知识库中所有唯一的源文档。
-        """
-        all_docs = self._collection.get(include=["metadatas"])
-        source_map = {}
-        if not all_docs["metadatas"]:
-            return []
-
-        for meta in all_docs["metadatas"]:
-            sid = meta.get("source_id", "")
-            if sid not in source_map:
-                source_map[sid] = {
-                    "source_id": sid,
-                    "filename": meta.get("filename", "unknown"),
-                    "filetype": meta.get("filetype", "unknown"),
-                    "access_scope": meta.get("access_scope", []),
-                    "chunk_count": 0,
-                }
-            source_map[sid]["chunk_count"] += 1
-
-        return list(source_map.values())
-
     def get_stats(self) -> dict:
-        """获取知识库统计信息"""
-        count = self._collection.count()
-        docs = self.list_documents()
-        return {
-            "total_chunks": count,
-            "total_documents": len(docs),
-            "documents": docs,
-        }
+        return {"total_chunks": self._collection.count()}

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "企业知识库助手",
-  description: "基于 Self-RAG 的企业知识库问答",
+  title: "职工年休假问答研究",
+  description: "基础 RAG 与双层反思 RAG 的可复现实验",
 };
 
 export default function RootLayout({

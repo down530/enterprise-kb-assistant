@@ -1,0 +1,23 @@
+{
+  "retrieved_on": "2026-12-04",
+  "documents": [
+    {
+      "file": "employee_annual_leave_regulation.md",
+      "title": "职工带薪年休假条例",
+      "issuer": "国务院",
+      "document_number": "国务院令第514号",
+      "published_on": "2007-12-14",
+      "effective_on": "2008-01-01",
+      "source_url": "https://www.gov.cn/gongbao/content/2008/content_859865.htm"
+    },
+    {
+      "file": "employee_annual_leave_measures.md",
+      "title": "企业职工带薪年休假实施办法",
+      "issuer": "人力资源和社会保障部",
+      "document_number": "人力资源和社会保障部令第1号",
+      "published_on": "2008-09-18",
+      "effective_on": "2008-09-18",
+      "source_url": "https://www.gov.cn/gongbao/content/2009/content_1265995.htm"
+    }
+  ]
+}

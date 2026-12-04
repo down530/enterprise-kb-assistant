@@ -1,9 +1,8 @@
 """FastAPI application exposing the RAG pipeline over Server-Sent Events."""
 import json
 import logging
-import uuid
 from functools import lru_cache
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +12,6 @@ from starlette.responses import StreamingResponse
 
 from config.settings import API_HOST, API_PORT, FRONTEND_ORIGIN
 from kb_core.vector_store import VectorStoreManager
-from rbac.models import DEMO_USERS
 from rag.chain import RAGChain
 
 logger = logging.getLogger(__name__)
@@ -21,9 +19,7 @@ logger = logging.getLogger(__name__)
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
-    user_name: str
-    thread_id: uuid.UUID | None = None
-    use_query_rewrite: bool = True
+    strategy: Literal["baseline", "dual_reflection"] = "dual_reflection"
 
 
 @lru_cache(maxsize=1)
@@ -31,7 +27,7 @@ def get_rag_chain() -> RAGChain:
     return RAGChain(VectorStoreManager())
 
 
-app = FastAPI(title="Enterprise Knowledge Base Assistant API", version="1.0.0")
+app = FastAPI(title="Annual Leave RAG Study API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_ORIGIN],
@@ -48,24 +44,24 @@ async def health() -> dict:
 
 @app.post("/api/chat/stream")
 async def stream_chat(payload: ChatRequest, request: Request) -> StreamingResponse:
-    user = DEMO_USERS.get(payload.user_name)
-    if user is None:
-        raise HTTPException(status_code=422, detail="未知的演示用户")
     if not payload.question.strip():
         raise HTTPException(status_code=422, detail="问题不能为空")
 
-    thread_id = f"{user.user_id}:{payload.thread_id or uuid.uuid4()}"
-
     async def events() -> AsyncIterator[str]:
         try:
-            yield _event({"type": "status", "message": "正在分析问题"})
+            yield _event(
+                {
+                    "type": "status",
+                    "message": "正在运行基础 RAG"
+                    if payload.strategy == "baseline"
+                    else "正在运行双层反思 RAG",
+                }
+            )
             chain = get_rag_chain()
             result = None
             async for node, update in chain.stream(
                 question=payload.question.strip(),
-                user_department=user.department,
-                use_query_rewrite=payload.use_query_rewrite,
-                thread_id=thread_id,
+                strategy=payload.strategy,
             ):
                 if await request.is_disconnected():
                     return
@@ -92,6 +88,7 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
                 {
                     "filename": doc.metadata.get("filename", "未知文档"),
                     "preview": doc.page_content[:180].replace("\n", " "),
+                    "source_url": doc.metadata.get("source_url", ""),
                 }
                 for doc in result.get("relevant_docs", [])
             ] if not result["fallback"] else []
@@ -102,6 +99,10 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
                     "fallback": result["fallback"],
                     "query_used": result["query_used"],
                     "retry_count": result.get("retry_count", 0),
+                    "llm_calls": result["llm_calls"],
+                    "input_tokens": result["input_tokens"],
+                    "output_tokens": result["output_tokens"],
+                    "elapsed_ms": result["elapsed_ms"],
                 }
             )
         except Exception:

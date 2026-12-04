@@ -1,60 +1,38 @@
-"""
-文档解析 + 切分测试
-"""
-import sys
-from pathlib import Path
-import tempfile
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from kb_core.ingest import parse_document
+"""Markdown corpus ingestion and chunking tests."""
+from config.settings import CHUNK_SIZE
 from kb_core.chunking import chunk_document
-from config.settings import CHUNK_SIZE, CHUNK_OVERLAP
+from kb_core.ingest import parse_document
 
 
-def test_parse_markdown(tmp_path):
-    f = tmp_path / "employee_handbook.md"
-    f.write_text("# 员工手册\n请假流程说明。", encoding="utf-8")
-    text, meta = parse_document(f)
-    assert "请假流程" in text
-    assert meta["filename"] == "employee_handbook.md"
-    assert "hr" in meta["access_scope"]
+def test_parse_markdown_adds_stable_source_metadata(tmp_path):
+    source = tmp_path / "policy.md"
+    source.write_text("# 年休假\n连续工作满12个月。", encoding="utf-8")
+
+    text, metadata = parse_document(source)
+
+    assert "连续工作满12个月" in text
+    assert metadata["filename"] == "policy.md"
+    assert len(metadata["source_id"]) == 16
 
 
-def test_parse_txt(tmp_path):
-    f = tmp_path / "it_troubleshooting.txt"
-    f.write_text("网络故障处理流程。", encoding="utf-8")
-    text, meta = parse_document(f)
-    assert "网络故障" in text
-    assert meta["filetype"] == "txt"
-    assert "it" in meta["access_scope"]
+def test_parse_rejects_non_markdown(tmp_path):
+    source = tmp_path / "policy.txt"
+    source.write_text("制度", encoding="utf-8")
 
-
-def test_unsupported_format(tmp_path):
     try:
-        parse_document(tmp_path / "unsupported.bin")
+        parse_document(source)
     except ValueError as error:
-        assert "不支持的文件格式" in str(error)
+        assert "仅支持 Markdown" in str(error)
     else:
-        raise AssertionError("unsupported file format should raise ValueError")
+        raise AssertionError("non-Markdown corpus should be rejected")
 
 
-def test_chunking():
-    text = "这是一个测试文档。" * 200  # 约 1600 字符
-    meta = {"source_id": "test_001", "filename": "test.txt"}
-    chunks = chunk_document(text, meta)
-    assert len(chunks) >= 2, f"chunk 数量不足: {len(chunks)}"
-    for c in chunks:
-        assert len(c.page_content) <= CHUNK_SIZE + CHUNK_OVERLAP + 100
-        assert c.metadata["source_id"] == "test_001"
-    print(f"[PASS] 切分: {len(text)} 字符 -> {len(chunks)} 片段（每片≤{CHUNK_SIZE}）")
+def test_chunking_preserves_source_metadata():
+    text = "年休假相关制度。" * 200
+    metadata = {"source_id": "test_source", "filename": "policy.md"}
 
+    chunks = chunk_document(text, metadata)
 
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir)
-        test_parse_markdown(temp_path)
-        test_parse_txt(temp_path)
-        test_unsupported_format(temp_path)
-        test_chunking()
-    print("\n[PASS] 全部测试通过")
+    assert len(chunks) > 1
+    assert all(len(chunk.page_content) <= CHUNK_SIZE for chunk in chunks)
+    assert all(chunk.metadata["source_id"] == "test_source" for chunk in chunks)

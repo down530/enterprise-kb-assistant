@@ -12,15 +12,11 @@ class LocalEmbeddingModel:
     def __init__(self):
         from sentence_transformers import SentenceTransformer
 
-        # 优先本地缓存，缓存不存在时自动从 hf-mirror 下载
-        try:
-            self.model = SentenceTransformer(
-                EMBEDDING_MODEL_NAME,
-                device="cpu",
-                local_files_only=True,
-            )
-        except Exception:
-            self.model = SentenceTransformer(EMBEDDING_MODEL_NAME, device="cpu")
+        self.model = SentenceTransformer(
+            EMBEDDING_MODEL_NAME,
+            device="cpu",
+            local_files_only=True,
+        )
 
     def encode(self, texts: list[str]) -> np.ndarray:
         """将文本列表编码为归一化向量"""

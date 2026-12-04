@@ -13,7 +13,7 @@ def chunk_document(text: str, metadata: dict) -> list[Document]:
 
     Args:
         text: 原始文档纯文本
-        metadata: 文档元数据（source_id, filename, access_scope 等）
+        metadata: 文档元数据（source_id, filename 等）
 
     Returns:
         Document 列表，每个 Document 的 metadata 包含源文档信息
