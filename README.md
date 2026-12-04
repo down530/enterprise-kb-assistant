@@ -17,17 +17,16 @@
                                                                  ↓
 用户提问 → LangGraph StateGraph 编排
     │
-    ├─ router_node: LLM 意图分类（rewrite / direct）
-    ├─ rewrite_node: 查询改写（口语化→检索关键词）
-    ├─ embed_search_node: BGE 向量化 + ChromaDB 检索（+RBAC 部门过滤）
-    ├─ grade_node: 第一层反思 — 检索层相关性评分（阈值 0.45）
+    ├─ rewrite: 查询改写（口语化→检索关键词）
+    ├─ search: BGE 向量化 + ChromaDB 检索（+RBAC 部门过滤）
+    ├─ grade: 第一层反思 — 检索层相关性评分（阈值 0.45）
     │     └─ 不达标 → 改写重试（最多 2 次）
-    ├─ generate_node: DeepSeek 生成带溯源回答
-    ├─ judge_answer_node: 第二层反思 — 生成层答案充分性评估
+    ├─ generate: DeepSeek 生成带溯源回答
+    ├─ judge: 第二层反思 — 生成层答案充分性评估
     │     └─ 不充分 → 回退改写重试（最多 2 次）
-    └─ fallback_node: 兜底回复
+    └─ fallback / finalize: 兜底回复或整理来源
               ↓
-         FastAPI SSE 流式传输 → Next.js 前端逐字渲染
+         FastAPI SSE 进度/回答/来源事件 → Next.js 前端渲染
 ```
 
 ---
@@ -41,7 +40,7 @@
 | 向量数据库 | ChromaDB | 纯向量存储模式，cosine 距离，持久化到 `chroma_db/` |
 | RAG 框架 | LangChain + LangGraph | StateGraph 有向图编排，InMemorySaver 跨轮次记忆 |
 | Self-RAG | 双层反思回路 | 第一层：检索层相关性评分；第二层：生成层答案充分性评估 |
-| 后端 API | FastAPI | RESTful 接口 + SSE 流式传输（`text/event-stream`） |
+| 后端 API | FastAPI | RESTful 接口 + SSE 状态、校验后回答分块和来源事件（`text/event-stream`） |
 | 前端 | Next.js 15 + React 19 + Tailwind CSS | App Router，客户端组件 SSE 流式渲染 |
 | 文档解析 | python-docx / pdfplumber / python-pptx / markdown | 5 种格式全覆盖 |
 | 权限控制 | 部门级 RBAC | ChromaDB `$contains` 元数据过滤 |
@@ -54,18 +53,17 @@
 
 | 层级 | 节点 | 判断方式 | 不通过时动作 |
 |------|------|---------|-------------|
-| **第一层：检索层** | `grade_node` | `check_relevance_threshold` Tool 检查 ChromaDB 余弦相似度是否 ≥ 0.45 | 触发 `rewrite_node` 改写查询并重试（最多 2 次） |
-| **第二层：生成层** | `judge_answer_node` | `judge_relevance` Tool 让 DeepSeek 评估生成答案是否充分回答问题 | 回退到 `rewrite_node` 改写查询重试（最多 2 次） |
+| **第一层：检索层** | `grade` | 检查 ChromaDB 余弦相似度是否 ≥ 0.45 | 触发 `rewrite` 改写查询并重试（最多 2 次） |
+| **第二层：生成层** | `judge` | 让 DeepSeek 评估生成答案是否充分且有资料支持 | 回退到 `rewrite` 改写查询重试（最多 2 次） |
 
 ```
-START → router → embed_search → grade(检索层反思) → generate → judge_answer(生成层反思) → END
-                              ↑         │                          │
-                              └── rewrite ←── 不达标重试(≤2次) ────┘
+START → rewrite(可选) → search → grade → generate → judge → finalize → END
+                         ↑         │                 │
+                         └── rewrite ←── 不达标重试 ─┘
 ```
 
-- **router_node**：LLM 判断问题是否需要查询改写（口语化表达 → rewrite，明确关键词 → direct）
-- **retry_count**：通过 LangGraph `operator.add` reducer 累加，超过 `MAX_RETRIES=2` 后停止循环
-- **跨轮次记忆**：`InMemorySaver` Checkpointer + `thread_id` 实现多轮对话上下文保持
+- **retry_count**：记录反思触发的查询改写次数，达到 `MAX_RETRIES=2` 后停止循环
+- **跨轮次记忆**：`InMemorySaver` Checkpointer + 按演示用户隔离的 `thread_id`
 
 ---
 
@@ -88,16 +86,15 @@ enterprise-kb-assistant/
 │   ├── prompt_templates.py      # 系统提示词 + 引用模板
 │   ├── safety.py                # 安全护栏（相关性阈值检查 + 兜底回复）
 │   ├── query_rewriter.py        # LLM 查询改写（口语化→检索关键词）
-│   └── tools.py                 # LangChain Tools（查询改写/相关性评分/答案评估）
 ├── rbac/                        # 权限控制
 │   ├── models.py                # 用户/部门数据模型（含 4 个预置演示用户）
 │   └── engine.py                # RBAC 过滤引擎
 ├── services/
 │   └── kb_service.py            # 高层编排服务
 ├── api/
-│   └── run_api.py               # FastAPI SSE 流式问答接口
-├── frontend/                    # Next.js 15 前端
-│   ├── src/app/page.tsx          # 聊天界面（SSE 逐字渲染）
+│   └── run_api.py               # FastAPI SSE 问答接口
+├── frontend/                    # Next.js 15 + Tailwind CSS 前端
+│   ├── src/app/page.tsx          # 聊天界面（SSE 分块渲染）
 │   └── package.json              # Next.js + React 19 + Tailwind CSS
 ├── ui/
 │   └── app.py                   # [旧版] Streamlit 三 Tab 演示界面
@@ -153,7 +150,7 @@ enterprise-kb-assistant/
 - ✅ **部门级 RBAC 权限隔离** — ChromaDB 元数据过滤，IT 用户看不到 HR 文档
 - ✅ **口语化查询改写** — "电脑死机了咋整" → 检索关键词
 - ✅ **安全护栏** — 相关度 < 0.45 自动拒答，返回兜底提示
-- ✅ **FastAPI SSE 流式传输** — 逐字 token 输出，降低首字延迟
+- ✅ **FastAPI SSE 流式传输** — 推送节点状态、反思通过后的回答分块和引用来源
 - ✅ **Next.js 前端** — App Router + Tailwind CSS，SSE 客户端流式渲染
 - ✅ **跨轮次对话记忆** — LangGraph InMemorySaver + thread_id 持久化上下文
 - ✅ **知识库增量管理** — 支持上传新文档实时索引
@@ -211,11 +208,13 @@ python scripts/build_kb.py --force
 ### 4. 启动服务
 
 ```bash
-# 启动 FastAPI 后端（端口 8000，SSE 流式问答）
-python run_api.py
+# 启动 FastAPI 后端（端口 8000，SSE 问答）
+python -m api.run_api
 
 # 启动 Next.js 前端（端口 3000）
-cd frontend && npm run dev
+cd frontend
+npm install
+npm run dev
 ```
 
 浏览器打开 `http://localhost:3000`
@@ -232,13 +231,18 @@ python tests/test_ingest.py
 
 # RAG + RBAC 端到端测试（5 项）
 python tests/test_rag_chain.py
+
+# Self-RAG / FastAPI SSE 单元测试（不调用外部 LLM）
+python -m pytest tests/test_graph.py tests/test_api.py -q
 ```
 
 | 测试文件 | 项目 | 验证内容 |
 |---------|------|---------|
 | `test_ingest.py` | 4 项 | md 解析(员工手册/报销/IT运维) + 文本切分 |
 | `test_rag_chain.py` | 5 项 | HR 查询请假 / IT 查询报修 / RBAC 越权拦截 / 无关问题兜底 / 用户模型 |
-| **总计** | **9/9** | **全部通过** |
+| `test_graph.py` | 4 项 | 检索层与生成层反思重试 / 重试上限 / 会话记忆 |
+| `test_api.py` | 2 项 | SSE 事件协议 / 拒绝未知演示身份 |
+| **总计** | **15 项** | **旧版 RAG 集成测试需本地模型和 API Key** |
 
 ---
 
@@ -272,6 +276,7 @@ python tests/test_rag_chain.py
 
 | 限制 | 影响 | 缓解措施 |
 |------|------|---------|
+| 演示用户选择不是身份认证 | 可通过 API 请求伪造演示身份，不适用于公网或生产环境 | 部署前接入 SSO/JWT，并在服务端验证用户身份和部门权限 |
 | Windows GBK 编码 | 终端输出中文可能乱码 | 代码中避免使用 emoji；Streamlit 界面不受影响 |
 | 外部网站安全策略拦截 | 无法直接下载 docx/pdf 原始文件 | 基于搜索获取的公开文本内容编写 markdown |
 | HuggingFace 代理/SSL 错误 | 无法在线获取数据集和模型 | BGE 模型已缓存本地；数据不依赖外部下载 |

@@ -35,6 +35,12 @@ CHUNK_OVERLAP = 50
 # ── 检索 ──
 RETRIEVE_TOP_K = 5
 RELEVANCE_THRESHOLD = 0.45  # 低于此值触发"我不知道"。BGE中文模型实测：合法问题0.53-0.79，无关问题0.28
+MAX_RETRIES = 2
+
+# ── API ──
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+API_PORT = int(os.getenv("API_PORT", "8000"))
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
 
 # ── 演示界面 ──
 DEMO_USER_MAP = {

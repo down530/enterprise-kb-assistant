@@ -35,7 +35,11 @@ def build_system_prompt() -> str:
     return SYSTEM_PROMPT
 
 
-def build_user_prompt(context_docs: list, question: str) -> str:
+def build_user_prompt(
+    context_docs: list,
+    question: str,
+    conversation_history: list[dict[str, str]] | None = None,
+) -> str:
     """
     构建用户消息，包含检索到的文档片段和问题。
 
@@ -53,4 +57,17 @@ def build_user_prompt(context_docs: list, question: str) -> str:
         context_parts.append(f"[文档 {i+1} - {source}]\n{content}")
 
     context_text = "\n\n".join(context_parts)
+    if conversation_history:
+        history_lines = [
+            f"{turn['role']}: {turn['content']}"
+            for turn in conversation_history[-6:]
+            if turn.get("role") in {"user", "assistant"}
+        ]
+        if history_lines:
+            context_text = (
+                "以下历史对话仅用于理解当前问题中的指代，回答依据仍必须来自参考资料：\n"
+                + "\n".join(history_lines)
+                + "\n\n"
+                + context_text
+            )
     return CITATION_TEMPLATE.format(context=context_text, question=question)
