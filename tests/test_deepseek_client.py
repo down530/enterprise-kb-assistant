@@ -28,9 +28,9 @@ def test_default_model_config_disables_thinking(monkeypatch):
 
 class FakeStreamingLLM:
     async def astream(self, _messages):
-        yield AIMessageChunk(content="年假")
+        yield AIMessageChunk(content="参考")
         yield AIMessageChunk(
-            content="规则。",
+            content="段落。",
             usage_metadata={
                 "input_tokens": 12,
                 "output_tokens": 4,
@@ -59,7 +59,7 @@ def test_generate_answer_streams_chunks_and_keeps_usage(monkeypatch):
 
     result = asyncio.run(collect())
 
-    assert chunks == ["年假", "规则。"]
-    assert result.content == "年假规则。"
+    assert chunks == ["参考", "段落。"]
+    assert result.content == "参考段落。"
     assert result.input_tokens == 12
     assert result.output_tokens == 4

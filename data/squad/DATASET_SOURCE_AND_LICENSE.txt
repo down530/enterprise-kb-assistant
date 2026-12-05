@@ -1,0 +1,12 @@
+Dataset: Chinese SQuAD 2.0 (revised, bilingual)
+Repository: https://huggingface.co/datasets/real-jiakai/chinese-squadv2
+Revision: 5ba5df5f19fe63b5a779a17494b51d6a92c4f54b
+Split: validation
+License stated by the dataset card: CC BY-SA 4.0
+License text: https://creativecommons.org/licenses/by-sa/4.0/
+Attribution: cite this dataset repository, ChineseSquad (https://github.com/junzeng-pluto/ChineseSquad), and the original SQuAD 2.0 papers (https://aclanthology.org/D16-1264/ and https://aclanthology.org/P18-2124/).
+Share-alike: redistributed adaptations must comply with CC BY-SA 4.0.
+This export contains 100 selected rows: 80 answerable and 20 unanswerable according to their source annotations.
+The contexts are the retrieval corpus. Questions and gold answers are evaluation data; gold-answer fields are not exported as separate corpus text, though a passage may naturally contain its answer span.
+The dataset uses machine translation and machine-assisted revision; residual errors may remain.
+Verify the dataset card and license before further redistribution.

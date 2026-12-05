@@ -1,28 +1,26 @@
-"""Prompt guidance for questions with partially documented answers."""
+"""Prompt guidance for extractive reading-comprehension questions."""
 from rag.prompt_templates import SYSTEM_PROMPT, build_user_prompt
 
 
-def test_application_questions_answer_statutory_rules_before_missing_details():
-    assert "员工劳动权益问答助手" in SYSTEM_PROMPT
-    assert "先回答资料明确支持的部分" in SYSTEM_PROMPT
-    assert "单位统筹安排并考虑职工本人意愿" in SYSTEM_PROMPT
-    assert "不能自行编造" in SYSTEM_PROMPT
-    assert "建议向本单位人事部门确认" in SYSTEM_PROMPT
-    assert "报销、OA流程" in SYSTEM_PROMPT
+def test_answers_are_limited_to_the_retrieved_passages():
+    assert "中文阅读理解问答助手" in SYSTEM_PROMPT
+    assert "仅基于提供的参考资料回答问题" in SYSTEM_PROMPT
+    assert "段落没有答案" in SYSTEM_PROMPT
+    assert "不要根据常识" in SYSTEM_PROMPT
 
 
-def test_user_prompt_includes_retrieved_law_excerpt():
+def test_user_prompt_includes_retrieved_passage():
     from langchain_core.documents import Document
 
     prompt = build_user_prompt(
         [
             Document(
-                page_content="单位统筹安排年休假。",
-                metadata={"filename": "employee_annual_leave_regulation.md"},
+                page_content="参考段落包含事实。",
+                metadata={"filename": "source passage"},
             )
         ],
-        "年假怎么申请？",
+        "段落中提供什么信息？",
     )
 
-    assert "单位统筹安排年休假" in prompt
-    assert "employee_annual_leave_regulation.md" in prompt
+    assert "参考段落包含事实" in prompt
+    assert "source passage" in prompt

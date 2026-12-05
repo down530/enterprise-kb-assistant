@@ -16,7 +16,7 @@ from llm.deepseek_client import (
 )
 from rag.prompt_templates import SYSTEM_PROMPT, build_user_prompt
 from rag.query_rewriter import rewrite_query
-from rag.safety import check_relevance, format_sources, get_fallback_response
+from rag.safety import check_relevance, get_fallback_response
 
 Strategy = Literal["baseline", "dual_reflection"]
 
@@ -29,7 +29,6 @@ class RAGState(TypedDict, total=False):
     scores: list[float]
     relevant: bool
     answer: str
-    sources: str
     fallback: bool
     retry_count: int
     reflection: str
@@ -216,11 +215,7 @@ class RAGGraph:
         return {"answer": get_fallback_response(), "fallback": True}
 
     async def _finalize_node(self, state: RAGState) -> dict:
-        fallback = state.get("fallback", False)
-        return {
-            "sources": format_sources(state.get("docs", [])) if not fallback else "",
-            "query_used": state.get("query_text", state["question"]),
-        }
+        return {"query_used": state.get("query_text", state["question"])}
 
     @staticmethod
     def _usage(state: RAGState, output: ModelOutput) -> dict:
@@ -242,7 +237,6 @@ class RAGGraph:
             "scores": [],
             "relevant": False,
             "answer": "",
-            "sources": "",
             "fallback": False,
             "retry_count": 0,
             "reflection": "",
@@ -281,9 +275,7 @@ class RAGGraph:
     def _public_result(state: dict, elapsed_seconds: float) -> dict:
         return {
             "answer": state.get("answer", get_fallback_response()),
-            "sources": state.get("sources", ""),
             "relevant_docs": state.get("docs", []),
-            "scores": state.get("scores", []),
             "fallback": state.get("fallback", False),
             "query_used": state.get("query_used", state.get("query_text", "")),
             "retry_count": state.get("retry_count", 0),

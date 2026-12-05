@@ -22,11 +22,10 @@ class VectorStoreManager:
     - 不启用 ChromaDB 内置 EmbeddingFunction
     """
 
-    def __init__(self, persist_directory: str = None):
-        self.persist_directory = persist_directory or CHROMA_PERSIST_DIR
+    def __init__(self):
         self.collection_name = CHROMA_COLLECTION_NAME
 
-        self._client = chromadb.PersistentClient(path=self.persist_directory)
+        self._client = chromadb.PersistentClient(path=CHROMA_PERSIST_DIR)
         self._collection = self._get_or_create_collection()
 
     def _get_or_create_collection(self):
@@ -39,16 +38,12 @@ class VectorStoreManager:
 
     def reset_collection(self) -> None:
         self._client.delete_collection(self.collection_name)
-        self._collection = self._client.get_or_create_collection(
-            self.collection_name,
-            metadata={"hnsw:space": "cosine"},
-            embedding_function=None,
-        )
+        self._collection = self._get_or_create_collection()
 
     def add_documents(
         self,
         documents: list[Document],
-        embeddings: list[list[float]] | None = None,
+        embeddings: list[list[float]],
         chunk_offset: int = 0,
     ) -> int:
         """
@@ -56,7 +51,7 @@ class VectorStoreManager:
 
         Args:
             documents: langchain Document 列表
-            embeddings: 对应的向量列表，形状 [N, dim]。若为 None 则跳过。
+            embeddings: 对应的向量列表，形状 [N, dim]。
             chunk_offset: 当前批次在原文档片段中的起始索引。
 
         Returns:
@@ -76,21 +71,14 @@ class VectorStoreManager:
             metadatas.append(doc.metadata)
             texts.append(doc.page_content)
 
-        if embeddings is not None:
-            if len(embeddings) != len(documents):
-                raise ValueError("每个文档片段必须对应一个 embedding")
-            self._collection.upsert(
-                ids=ids,
-                embeddings=embeddings,
-                documents=texts,
-                metadatas=metadatas,
-            )
-        else:
-            self._collection.upsert(
-                ids=ids,
-                documents=texts,
-                metadatas=metadatas,
-            )
+        if len(embeddings) != len(documents):
+            raise ValueError("每个文档片段必须对应一个 embedding")
+        self._collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            documents=texts,
+            metadatas=metadatas,
+        )
 
         return len(documents)
 
@@ -116,15 +104,18 @@ class VectorStoreManager:
 
         documents = []
         distances = []
+        if not results["ids"] or not results["ids"][0]:
+            return documents, distances
 
-        if results["ids"] and results["ids"][0] and results["documents"] and results["documents"][0]:
-            for i in range(len(results["ids"][0])):
-                doc = Document(
-                    page_content=results["documents"][0][i],
-                    metadata=dict(results["metadatas"][0][i]),
-                )
-                documents.append(doc)
-                distances.append(results["distances"][0][i])
+        for content, metadata, distance in zip(
+            results["documents"][0],
+            results["metadatas"][0],
+            results["distances"][0],
+        ):
+            documents.append(
+                Document(page_content=content, metadata=dict(metadata))
+            )
+            distances.append(distance)
 
         return documents, distances
 

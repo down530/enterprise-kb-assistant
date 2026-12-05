@@ -172,7 +172,7 @@ export default function ChatPage() {
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">
               Annual leave RAG study
             </p>
-            <h1 className="mt-1 text-2xl font-bold">员工劳动权益问答研究</h1>
+            <h1 className="mt-1 text-2xl font-bold">中文阅读理解 RAG 研究</h1>
           </div>
           <div className="flex items-center gap-3">
             <label htmlFor="strategy" className="text-sm text-slate-500">
@@ -209,7 +209,7 @@ export default function ChatPage() {
               </div>
               <h2 className="text-xl font-semibold">有什么可以帮你？</h2>
               <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-                使用同一组公开年休假法规资料，对比基础 RAG 与双层反思 RAG。
+                使用固定版本 Chinese SQuAD 2.0 中文验证集，对比基础 RAG 与双层反思 RAG。
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
                 {["年假怎么申请？", "年中入职，年假如何折算？"].map(

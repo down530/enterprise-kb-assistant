@@ -11,7 +11,7 @@ class FakeChain:
         assert kwargs["strategy"] == "baseline"
         yield "search", {}
         yield "result", {
-            "answer": "年假资格见官方法规。",
+            "answer": "答案见参考段落。",
             "relevant_docs": [],
             "fallback": False,
             "query_used": kwargs["question"],
@@ -25,9 +25,9 @@ class FakeChain:
 
 class StreamingFakeChain:
     async def stream(self, **kwargs):
-        yield "token", {"type": "token", "content": "年休假"}
+        yield "token", {"type": "token", "content": "参考答案"}
         yield "result", {
-            "answer": "年休假",
+            "answer": "参考答案",
             "relevant_docs": [],
             "fallback": False,
             "query_used": kwargs["question"],
@@ -44,7 +44,7 @@ def test_chat_stream_emits_answer_and_metrics(monkeypatch):
     with TestClient(run_api.app) as client:
         response = client.post(
             "/api/chat/stream",
-            json={"question": "年假资格是什么？", "strategy": "baseline"},
+            json={"question": "段落中提供什么信息？", "strategy": "baseline"},
         )
 
     assert response.status_code == 200
@@ -68,7 +68,7 @@ def test_chat_stream_does_not_repeat_streamed_answer(monkeypatch):
     with TestClient(run_api.app) as client:
         response = client.post(
             "/api/chat/stream",
-            json={"question": "年假资格是什么？", "strategy": "baseline"},
+            json={"question": "段落中提供什么信息？", "strategy": "baseline"},
         )
 
     answer_chunks = [
@@ -76,7 +76,7 @@ def test_chat_stream_does_not_repeat_streamed_answer(monkeypatch):
         for frame in response.text.strip().split("\n\n")
         if '"type": "chunk"' in frame
     ]
-    assert answer_chunks == ["年休假"]
+    assert answer_chunks == ["参考答案"]
 
 
 def test_chat_stream_rejects_unknown_strategy(monkeypatch):
@@ -84,7 +84,7 @@ def test_chat_stream_rejects_unknown_strategy(monkeypatch):
     with TestClient(run_api.app) as client:
         response = client.post(
             "/api/chat/stream",
-            json={"question": "年假资格是什么？", "strategy": "unknown"},
+            json={"question": "段落中提供什么信息？", "strategy": "unknown"},
         )
     assert response.status_code == 422
 

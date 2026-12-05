@@ -16,9 +16,9 @@ def test_chain_forwards_strategy_and_question():
     chain = RAGChain.__new__(RAGChain)
     chain.graph = FakeGraph()
 
-    result = asyncio.run(chain.query("年假怎么计算？", "baseline"))
+    result = asyncio.run(chain.query("段落中提供什么信息？", "baseline"))
 
-    assert result == {"question": "年假怎么计算？", "strategy": "baseline"}
+    assert result == {"question": "段落中提供什么信息？", "strategy": "baseline"}
 
 
 def test_chain_stream_forwards_strategy_and_question():
@@ -28,9 +28,9 @@ def test_chain_stream_forwards_strategy_and_question():
     async def collect():
         return [
             item
-            async for item in chain.stream("年假怎么计算？", "dual_reflection")
+            async for item in chain.stream("段落中提供什么信息？", "dual_reflection")
         ]
 
     assert asyncio.run(collect()) == [
-        ("result", {"question": "年假怎么计算？", "strategy": "dual_reflection"})
+        ("result", {"question": "段落中提供什么信息？", "strategy": "dual_reflection"})
     ]

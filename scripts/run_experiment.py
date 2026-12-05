@@ -3,6 +3,8 @@ import argparse
 import asyncio
 import csv
 import json
+import unicodedata
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 import sys
@@ -11,10 +13,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from config.settings import DEEPSEEK_API_KEY
-from kb_core.ingest import load_corpus_sources
+from kb_core.ingest import load_jsonl_corpus
 
-BENCHMARK_PATH = PROJECT_ROOT / "data" / "benchmark.jsonl"
-CORPUS_DIR = PROJECT_ROOT / "data" / "corpus"
+BENCHMARK_PATH = PROJECT_ROOT / "data" / "squad" / "rag_test_100.jsonl"
+CORPUS_PATH = PROJECT_ROOT / "data" / "squad" / "knowledge_corpus.jsonl"
 STRATEGIES = ("baseline", "dual_reflection")
 
 
@@ -24,31 +26,69 @@ def load_inputs():
         for line in BENCHMARK_PATH.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    _, corpus_sources = load_corpus_sources(CORPUS_DIR)
-    corpus_files = {item["file"] for _, item in corpus_sources}
-
-    required_fields = {
-        "id",
-        "question",
-        "answerable",
-        "expected_sources",
-        "required_facts",
-    }
+    corpus = load_jsonl_corpus(CORPUS_PATH)
+    corpus_ids = {item["doc_id"] for item in corpus}
     ids = set()
     for case in cases:
+        required_fields = {
+            "id",
+            "question",
+            "context_source_id",
+            "expected_source_id",
+            "gold_answers",
+            "is_unanswerable",
+        }
         missing = required_fields - case.keys()
         if missing:
             raise ValueError(f"{case.get('id', '<unknown>')} missing {sorted(missing)}")
         if case["id"] in ids:
             raise ValueError(f"Duplicate benchmark id: {case['id']}")
         ids.add(case["id"])
-        if not isinstance(case["answerable"], bool):
-            raise ValueError(f"{case['id']}: answerable must be boolean")
-        if not set(case["expected_sources"]).issubset(corpus_files):
-            raise ValueError(f"{case['id']}: expected source is absent from corpus")
-    if not cases:
-        raise ValueError("Benchmark is empty")
+        if not isinstance(case["is_unanswerable"], bool):
+            raise ValueError(f"{case['id']}: is_unanswerable must be boolean")
+        answerable = not case["is_unanswerable"]
+        if case["context_source_id"] not in corpus_ids:
+            raise ValueError(f"{case['id']}: context is absent from the retrieval corpus")
+        if answerable and (
+            not case["gold_answers"]
+            or case["expected_source_id"] not in corpus_ids
+            or case["expected_source_id"] != case["context_source_id"]
+        ):
+            raise ValueError(f"{case['id']}: invalid answer or expected source")
+        if not answerable and (case["gold_answers"] or case["expected_source_id"]):
+            raise ValueError(f"{case['id']}: unanswerable item has a gold answer/source")
+        case["answerable"] = answerable
+        case["expected_sources"] = (
+            [case["expected_source_id"]] if answerable else []
+        )
+    answerable_count = sum(case["answerable"] for case in cases)
+    if len(cases) != 100 or answerable_count != 80:
+        raise ValueError(
+            f"Expected 100 cases (80 answerable, 20 unanswerable); "
+            f"found {len(cases)} ({answerable_count} answerable)"
+        )
     return cases
+
+
+def _normalize_answer(text: str) -> str:
+    return "".join(
+        char.lower()
+        for char in text
+        if char.isalnum() and not unicodedata.category(char).startswith("Z")
+    )
+
+
+def _character_f1(prediction: str, reference: str) -> float:
+    predicted = list(_normalize_answer(prediction))
+    expected = list(_normalize_answer(reference))
+    if not predicted or not expected:
+        return float(predicted == expected)
+    common = sum((Counter(predicted) & Counter(expected)).values())
+    if not common:
+        return 0.0
+    precision = common / len(predicted)
+    recall = common / len(expected)
+    return 2 * precision * recall / (precision + recall)
 
 
 def score_result(case: dict, result: dict) -> dict:
@@ -60,9 +100,23 @@ def score_result(case: dict, result: dict) -> dict:
     source_hit = (
         bool(retrieved.intersection(expected_sources)) if case["answerable"] else None
     )
-    facts = case["required_facts"]
-    normalized_answer = result["answer"].casefold()
-    matched_facts = sum(fact.casefold() in normalized_answer for fact in facts)
+    gold_answers = case.get("gold_answers") or (
+        [case["gold_answer"]] if case.get("gold_answer") else []
+    )
+    answer = result["answer"]
+    answer_exact_match = (
+        max(
+            _normalize_answer(answer) == _normalize_answer(gold)
+            for gold in gold_answers
+        )
+        if case["answerable"]
+        else None
+    )
+    answer_char_f1 = (
+        max(_character_f1(answer, gold) for gold in gold_answers)
+        if case["answerable"]
+        else None
+    )
     return {
         "benchmark_id": case["id"],
         "question": case["question"],
@@ -72,9 +126,8 @@ def score_result(case: dict, result: dict) -> dict:
         "fallback": result["fallback"],
         "refusal_correct": result["fallback"] == (not case["answerable"]),
         "source_hit": source_hit,
-        "fact_coverage": matched_facts / len(facts) if facts else None,
-        "matched_facts": matched_facts,
-        "required_fact_count": len(facts),
+        "answer_exact_match": answer_exact_match,
+        "answer_char_f1": answer_char_f1,
         "retrieved_sources": sorted(retrieved),
         "retry_count": result["retry_count"],
         "elapsed_ms": result["elapsed_ms"],
@@ -92,8 +145,11 @@ def summarize(rows: list[dict]) -> dict:
         "source_hit_rate": (
             sum(row["source_hit"] for row in answerable) / len(answerable)
         ),
-        "required_fact_coverage": (
-            sum(row["fact_coverage"] for row in answerable) / len(answerable)
+        "answer_exact_match": (
+            sum(row["answer_exact_match"] for row in answerable) / len(answerable)
+        ),
+        "answer_char_f1": (
+            sum(row["answer_char_f1"] for row in answerable) / len(answerable)
         ),
         "refusal_accuracy": sum(row["refusal_correct"] for row in rows) / len(rows),
         "answerable_fallback_rate": (
@@ -140,7 +196,8 @@ def main():
     answerable_count = sum(case["answerable"] for case in cases)
     print(
         f"Validated {len(cases)} cases "
-        f"({answerable_count} answerable, {len(cases) - answerable_count} out of scope)."
+        f"({answerable_count} answerable, "
+        f"{len(cases) - answerable_count} source-annotated unanswerable)."
     )
     if args.validate_only:
         return

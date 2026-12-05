@@ -22,7 +22,7 @@ EMBEDDING_MODEL_NAME = os.getenv(
 
 # ── 向量数据库 ──
 CHROMA_PERSIST_DIR = str(PROJECT_ROOT / "chroma_db")
-CHROMA_COLLECTION_NAME = "annual_leave_study"
+CHROMA_COLLECTION_NAME = "chinese_squad_rag_study"
 
 # ── 文本切分 ──
 CHUNK_SIZE = 500
@@ -30,7 +30,7 @@ CHUNK_OVERLAP = 50
 
 # ── 检索 ──
 RETRIEVE_TOP_K = 5
-RELEVANCE_THRESHOLD = 0.45  # 低于此值触发"我不知道"。BGE中文模型实测：合法问题0.53-0.79，无关问题0.28
+RELEVANCE_THRESHOLD = 0.45
 MAX_RETRIES = 2
 
 # ── API ──

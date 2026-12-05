@@ -4,34 +4,38 @@ from langchain_core.documents import Document
 from scripts.run_experiment import load_inputs, score_result, summarize
 
 
-def test_fixed_benchmark_has_answerable_and_out_of_scope_cases():
+def test_squad_benchmark_has_fixed_answerable_and_unanswerable_counts():
     cases = load_inputs()
 
-    assert len(cases) == 35
-    assert sum(case["answerable"] for case in cases) == 28
-    cases_by_id = {case["id"]: case for case in cases}
-    assert cases_by_id["HR01"]["expected_sources"] == [
-        "enterprise_hr/labor_contract_law.md"
-    ]
-    assert cases_by_id["HR10"]["answerable"] is False
+    assert len(cases) == 100
+    assert sum(case["answerable"] for case in cases) == 80
+    assert sum(not case["answerable"] for case in cases) == 20
+    assert all(case["expected_sources"] for case in cases if case["answerable"])
+    assert all(not case["expected_sources"] for case in cases if not case["answerable"])
 
 
-def test_metrics_score_source_facts_and_correct_refusal():
+def test_metrics_score_exact_match_and_source_hit():
     case = {
-        "id": "AL01",
-        "question": "何时享受年休假？",
+        "id": "SQ01",
+        "question": "段落提供了什么答案？",
         "answerable": True,
-        "expected_sources": ["policy.md"],
-        "required_facts": ["满12个月", "年休假"],
+        "expected_sources": ["passage-1"],
+        "gold_answers": ["答案"],
     }
     result = score_result(
         case,
         {
             "strategy": "baseline",
-            "answer": "连续工作满12个月后享受年休假。",
+            "answer": "答案",
             "fallback": False,
             "relevant_docs": [
-                Document(page_content="制度", metadata={"filename": "policy.md"})
+                Document(
+                    page_content="参考段落",
+                    metadata={
+                        "source_path": "passage-1",
+                        "filename": "passage-1",
+                    },
+                )
             ],
             "retry_count": 0,
             "elapsed_ms": 10,
@@ -42,7 +46,36 @@ def test_metrics_score_source_facts_and_correct_refusal():
     )
 
     assert result["source_hit"]
-    assert result["fact_coverage"] == 1
+    assert result["answer_exact_match"] is True
+    assert result["answer_char_f1"] == 1
+    assert result["refusal_correct"]
+
+
+def test_unanswerable_case_scores_refusal_without_answer_metrics():
+    result = score_result(
+        {
+            "id": "SQ-NA",
+            "question": "段落没有答案的问题",
+            "answerable": False,
+            "expected_sources": [],
+            "gold_answers": [],
+        },
+        {
+            "strategy": "baseline",
+            "answer": "根据现有资料，我无法回答这个问题。",
+            "fallback": True,
+            "relevant_docs": [],
+            "retry_count": 0,
+            "elapsed_ms": 10,
+            "llm_calls": 1,
+            "input_tokens": 20,
+            "output_tokens": 5,
+        },
+    )
+
+    assert result["source_hit"] is None
+    assert result["answer_exact_match"] is None
+    assert result["answer_char_f1"] is None
     assert result["refusal_correct"]
 
 
@@ -51,7 +84,8 @@ def test_summary_aggregates_experiment_costs():
         {
             "answerable": True,
             "source_hit": True,
-            "fact_coverage": 1,
+            "answer_exact_match": 1,
+            "answer_char_f1": 1,
             "refusal_correct": True,
             "fallback": False,
             "elapsed_ms": 100,
@@ -62,7 +96,8 @@ def test_summary_aggregates_experiment_costs():
         {
             "answerable": False,
             "source_hit": None,
-            "fact_coverage": None,
+            "answer_exact_match": None,
+            "answer_char_f1": None,
             "refusal_correct": True,
             "fallback": True,
             "elapsed_ms": 200,
@@ -75,5 +110,7 @@ def test_summary_aggregates_experiment_costs():
     summary = summarize(rows)
 
     assert summary["source_hit_rate"] == 1
+    assert summary["answer_exact_match"] == 1
+    assert summary["answer_char_f1"] == 1
     assert summary["refusal_accuracy"] == 1
     assert summary["mean_elapsed_ms"] == 150
