@@ -40,8 +40,11 @@ def install_model_mocks(monkeypatch, *, verdict="PASS"):
         calls["rewrite"] += 1
         return ModelOutput(f"{text} 年休假", 2, 1)
 
-    async def generate(_system, _user):
+    async def generate(_system, _user, on_chunk=None):
         calls["generate"] += 1
+        if on_chunk:
+            await on_chunk("连续工作满12个月的职工")
+            await on_chunk("享受年休假。")
         return ModelOutput("连续工作满12个月的职工享受年休假。", 10, 5)
 
     async def judge(_prompt):
@@ -67,6 +70,58 @@ def test_baseline_skips_reflection_nodes(monkeypatch):
     assert result["llm_calls"] == 1
 
 
+def test_baseline_streams_answer_chunks(monkeypatch):
+    install_model_mocks(monkeypatch)
+    graph = RAGGraph(FakeVectorStore([0.99]), FakeEmbedding())
+
+    async def collect():
+        return [
+            item
+            async for item in graph.astream("年假资格是什么？", "baseline")
+        ]
+
+    events = asyncio.run(collect())
+
+    assert [event[1]["content"] for event in events if event[0] == "token"] == [
+        "连续工作满12个月的职工",
+        "享受年休假。",
+    ]
+    assert events[-1][0] == "result"
+
+
+def test_dual_reflection_skips_rewrite_when_initial_retrieval_is_relevant(monkeypatch):
+    calls = install_model_mocks(monkeypatch)
+    graph = RAGGraph(FakeVectorStore([0.1]), FakeEmbedding())
+
+    result = asyncio.run(graph.ainvoke("年假资格是什么？", "dual_reflection"))
+
+    assert calls == {"rewrite": 0, "generate": 1, "judge": 1}
+    assert result["llm_calls"] == 2
+    assert result["retry_count"] == 0
+
+
+def test_dual_reflection_waits_for_judgement_before_answer_output(monkeypatch):
+    install_model_mocks(monkeypatch)
+    graph = RAGGraph(FakeVectorStore([0.1]), FakeEmbedding())
+
+    async def collect():
+        return [
+            item
+            async for item in graph.astream(
+                "年假资格是什么？", "dual_reflection"
+            )
+        ]
+
+    events = asyncio.run(collect())
+
+    assert not any(event[0] == "token" for event in events)
+    assert any(
+        event[0] == "status" and "核验" in event[1]["message"]
+        for event in events
+    )
+    assert events[-1][0] == "result"
+
+
 def test_dual_reflection_retries_low_relevance(monkeypatch):
     calls = install_model_mocks(monkeypatch)
     store = FakeVectorStore([0.9, 0.1])
@@ -75,9 +130,9 @@ def test_dual_reflection_retries_low_relevance(monkeypatch):
     result = asyncio.run(graph.ainvoke("年假资格是什么？", "dual_reflection"))
 
     assert store.search_count == 2
-    assert calls == {"rewrite": 2, "generate": 1, "judge": 1}
+    assert calls == {"rewrite": 1, "generate": 1, "judge": 1}
     assert result["retry_count"] == 1
-    assert result["llm_calls"] == 4
+    assert result["llm_calls"] == 3
     assert not result["fallback"]
 
 

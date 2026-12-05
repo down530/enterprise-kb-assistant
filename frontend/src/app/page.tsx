@@ -13,6 +13,8 @@ type Metrics = {
 type Message = {
   role: "user" | "assistant";
   content: string;
+  strategy?: Strategy;
+  steps?: string[];
   sources?: Source[];
   fallback?: boolean;
   metrics?: Metrics;
@@ -20,6 +22,7 @@ type Message = {
 type StreamEvent = {
   type: string;
   message?: string;
+  step?: boolean;
   content?: string;
   sources?: Source[];
   fallback?: boolean;
@@ -53,7 +56,7 @@ export default function ChatPage() {
     setMessages((current) => [
       ...current,
       { role: "user", content: prompt },
-      { role: "assistant", content: "" },
+      { role: "assistant", content: "", strategy, steps: [] },
     ]);
 
     try {
@@ -101,7 +104,18 @@ export default function ChatPage() {
   }
 
   function handleEvent(event: StreamEvent) {
-    if (event.type === "status") setStatus(event.message ?? "");
+    if (event.type === "status") {
+      setStatus(event.message ?? "");
+      if (event.step && event.message) {
+        const step = event.message;
+        setMessages((current) =>
+          updateLastAssistant(current, (message) => ({
+            ...message,
+            steps: [...(message.steps ?? []), step],
+          })),
+        );
+      }
+    }
     if (event.type === "chunk") {
       setMessages((current) =>
         updateLastAssistant(current, (message) => ({
@@ -158,7 +172,7 @@ export default function ChatPage() {
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">
               Annual leave RAG study
             </p>
-            <h1 className="mt-1 text-2xl font-bold">职工年休假问答研究</h1>
+            <h1 className="mt-1 text-2xl font-bold">员工劳动权益问答研究</h1>
           </div>
           <div className="flex items-center gap-3">
             <label htmlFor="strategy" className="text-sm text-slate-500">
@@ -219,8 +233,24 @@ export default function ChatPage() {
                 className={`flex gap-3 ${message.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 {message.role === "assistant" && (
-                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-sm font-bold text-white">
-                    AI
+                  <div
+                    title={
+                      message.strategy === "baseline"
+                        ? "基础 RAG"
+                        : "双层 Self-RAG"
+                    }
+                    aria-label={
+                      message.strategy === "baseline"
+                        ? "基础 RAG 助手"
+                        : "双层 Self-RAG 助手"
+                    }
+                    className={`grid h-9 w-9 shrink-0 place-items-center text-xs font-bold text-white ${
+                      message.strategy === "baseline"
+                        ? "rounded-full bg-sky-600"
+                        : "rounded-xl bg-violet-600"
+                    }`}
+                  >
+                    {message.strategy === "baseline" ? "R" : "SR"}
                   </div>
                 )}
                 <div
@@ -231,6 +261,28 @@ export default function ChatPage() {
                   }`}
                 >
                   {message.content || (busy ? " " : "未收到回答")}
+                  {!!message.steps?.length && (
+                    <div className="mt-3 border-t border-slate-200 pt-2">
+                      <p className="mb-2 text-xs font-medium text-slate-500">
+                        {message.strategy === "baseline"
+                          ? "基础 RAG 流程"
+                          : "双层 Self-RAG 流程"}
+                      </p>
+                      <ol className="space-y-1.5">
+                        {message.steps.map((step, stepIndex) => (
+                          <li
+                            key={`${stepIndex}-${step}`}
+                            className="flex items-start gap-2 text-xs leading-5 text-slate-600"
+                          >
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200">
+                              {stepIndex + 1}
+                            </span>
+                            {step}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {message.fallback && (
                     <p className="mt-2 text-xs text-amber-700">
                       知识库资料不足

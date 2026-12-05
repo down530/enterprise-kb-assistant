@@ -7,8 +7,13 @@ from scripts.run_experiment import load_inputs, score_result, summarize
 def test_fixed_benchmark_has_answerable_and_out_of_scope_cases():
     cases = load_inputs()
 
-    assert len(cases) == 24
-    assert sum(case["answerable"] for case in cases) == 19
+    assert len(cases) == 35
+    assert sum(case["answerable"] for case in cases) == 28
+    cases_by_id = {case["id"]: case for case in cases}
+    assert cases_by_id["HR01"]["expected_sources"] == [
+        "enterprise_hr/labor_contract_law.md"
+    ]
+    assert cases_by_id["HR10"]["answerable"] is False
 
 
 def test_metrics_score_source_facts_and_correct_refusal():

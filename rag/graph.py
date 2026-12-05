@@ -1,9 +1,10 @@
 """LangGraph implementations of the RAG baseline and dual-reflection method."""
 import asyncio
 import time
-from typing import AsyncIterator, Literal, TypedDict
+from typing import AsyncIterator, Awaitable, Callable, Literal, TypedDict
 
 from langchain_core.documents import Document
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
 from config.settings import MAX_RETRIES, RETRIEVE_TOP_K
@@ -36,6 +37,7 @@ class RAGState(TypedDict, total=False):
     input_tokens: int
     output_tokens: int
     query_used: str
+    stream_tokens: bool
 
 
 class RAGGraph:
@@ -61,11 +63,7 @@ class RAGGraph:
         workflow.add_node("fallback", self._fallback_node)
         workflow.add_node("finalize", self._finalize_node)
 
-        workflow.add_conditional_edges(
-            START,
-            self._route_start,
-            {"rewrite": "rewrite", "search": "search"},
-        )
+        workflow.add_edge(START, "search")
         workflow.add_edge("rewrite", "search")
         workflow.add_conditional_edges(
             "search",
@@ -93,15 +91,22 @@ class RAGGraph:
 
     async def ainvoke(self, question: str, strategy: Strategy) -> dict:
         started = time.perf_counter()
-        result = await self.app.ainvoke(self._initial_state(question, strategy))
+        result = await self.app.ainvoke(
+            self._initial_state(question, strategy, stream_tokens=False)
+        )
         return self._public_result(result, time.perf_counter() - started)
 
     async def astream(
         self, question: str, strategy: Strategy
     ) -> AsyncIterator[tuple[str, dict]]:
         started = time.perf_counter()
-        state = self._initial_state(question, strategy)
-        async for update in self.app.astream(state, stream_mode="updates"):
+        state = self._initial_state(question, strategy, stream_tokens=True)
+        async for mode, update in self.app.astream(
+            state, stream_mode=["updates", "custom"]
+        ):
+            if mode == "custom":
+                yield update["type"], update
+                continue
             for node, values in update.items():
                 state.update(values)
                 yield node, values
@@ -149,9 +154,29 @@ class RAGGraph:
         }
 
     async def _generate_node(self, state: RAGState) -> dict:
+        on_chunk: Callable[[str], Awaitable[None]] | None = None
+        if state.get("stream_tokens"):
+            writer = get_stream_writer()
+            writer(
+                {
+                    "type": "status",
+                    "message": (
+                        "正在生成回答"
+                        if state["strategy"] == "baseline"
+                        else "正在生成候选回答，随后核验资料支持情况"
+                    ),
+                }
+            )
+            if state["strategy"] == "baseline":
+                async def emit_chunk(content: str) -> None:
+                    writer({"type": "token", "content": content})
+
+                on_chunk = emit_chunk
+
         output = await generate_answer(
             self.system_prompt,
             build_user_prompt(state.get("docs", []), state["question"]),
+            on_chunk=on_chunk,
         )
         return {
             "answer": output.content,
@@ -160,6 +185,10 @@ class RAGGraph:
         }
 
     async def _judge_node(self, state: RAGState) -> dict:
+        if state.get("stream_tokens"):
+            get_stream_writer()(
+                {"type": "status", "message": "正在核验回答是否有资料支持"}
+            )
         docs_text = "\n\n".join(
             doc.page_content for doc in state.get("docs", [])
         )
@@ -202,7 +231,9 @@ class RAGGraph:
         }
 
     @staticmethod
-    def _initial_state(question: str, strategy: Strategy) -> RAGState:
+    def _initial_state(
+        question: str, strategy: Strategy, stream_tokens: bool
+    ) -> RAGState:
         return {
             "question": question,
             "strategy": strategy,
@@ -218,11 +249,8 @@ class RAGGraph:
             "llm_calls": 0,
             "input_tokens": 0,
             "output_tokens": 0,
+            "stream_tokens": stream_tokens,
         }
-
-    @staticmethod
-    def _route_start(state: RAGState) -> str:
-        return "rewrite" if state["strategy"] == "dual_reflection" else "search"
 
     @staticmethod
     def _route_search(state: RAGState) -> str:

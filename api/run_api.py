@@ -1,6 +1,8 @@
 """FastAPI application exposing the RAG pipeline over Server-Sent Events."""
+import asyncio
 import json
 import logging
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import AsyncIterator, Literal
 
@@ -27,7 +29,19 @@ def get_rag_chain() -> RAGChain:
     return RAGChain(VectorStoreManager())
 
 
-app = FastAPI(title="Annual Leave RAG Study API", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    logger.info("Loading local embedding model before accepting requests")
+    await asyncio.to_thread(get_rag_chain)
+    logger.info("Local embedding model is ready")
+    yield
+
+
+app = FastAPI(
+    title="Annual Leave RAG Study API",
+    version="1.0.0",
+    lifespan=lifespan,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_ORIGIN],
@@ -59,6 +73,7 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
             )
             chain = get_rag_chain()
             result = None
+            answer_streamed = False
             async for node, update in chain.stream(
                 question=payload.question.strip(),
                 strategy=payload.strategy,
@@ -67,22 +82,29 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
                     return
                 if node == "result":
                     result = update
+                elif node == "token":
+                    answer_streamed = True
+                    yield _event({"type": "chunk", "content": update["content"]})
+                elif node == "status":
+                    yield _event(update)
                 else:
-                    yield _event(
-                        {
-                            "type": "status",
-                            "message": _STATUS_MESSAGES.get(node, "正在处理"),
-                        }
-                    )
+                    message = _step_status(node, update, payload.strategy)
+                    if message:
+                        yield _event(
+                            {"type": "status", "step": True, "message": message}
+                        )
 
             if result is None:
                 raise RuntimeError("RAG graph completed without a result")
 
             answer = result["answer"]
-            for offset in range(0, len(answer), 32):
-                if await request.is_disconnected():
-                    return
-                yield _event({"type": "chunk", "content": answer[offset : offset + 32]})
+            if not answer_streamed:
+                for offset in range(0, len(answer), 32):
+                    if await request.is_disconnected():
+                        return
+                    yield _event(
+                        {"type": "chunk", "content": answer[offset : offset + 32]}
+                    )
 
             sources = [
                 {
@@ -126,15 +148,34 @@ def _event(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-_STATUS_MESSAGES = {
-    "rewrite": "检索表达已优化",
-    "search": "知识库检索完成",
-    "grade": "检索相关性评估完成",
-    "generate": "回答已生成",
-    "judge": "回答充分性评估完成",
-    "fallback": "已生成资料不足回复",
-    "finalize": "来源已整理",
-}
+def _step_status(node: str, update: dict, strategy: str) -> str | None:
+    if node == "search":
+        return f"检索：找到 {len(update.get('docs', []))} 个片段"
+    if node == "grade":
+        if strategy == "baseline":
+            return None
+        scores = update.get("scores", [])
+        score = f"，最高相关度 {scores[0]:.2f}" if scores else ""
+        result = "通过" if update.get("relevant") else "未通过"
+        return f"第一层反思：检索相关性{result}{score}"
+    if node == "generate":
+        return (
+            "基础 RAG：直接生成回答"
+            if strategy == "baseline"
+            else "生成候选回答，等待第二层反思核验"
+        )
+    if node == "judge":
+        if strategy == "baseline":
+            return None
+        result = "通过" if update.get("relevant") else "未通过，将触发重试"
+        return f"第二层反思：答案依据核验{result}"
+    if node == "rewrite":
+        return f"反思触发：改写查询并重新检索（第 {update.get('retry_count', 0)} 次）"
+    if node == "fallback":
+        return "重试结束：返回资料不足提示"
+    if node == "finalize":
+        return None
+    return "处理中"
 
 
 if __name__ == "__main__":

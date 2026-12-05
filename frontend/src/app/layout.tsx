@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "职工年休假问答研究",
+  title: "员工劳动权益问答研究",
   description: "基础 RAG 与双层反思 RAG 的可复现实验",
 };
 

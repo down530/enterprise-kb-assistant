@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from config.settings import DEEPSEEK_API_KEY
+from kb_core.ingest import load_corpus_sources
 
 BENCHMARK_PATH = PROJECT_ROOT / "data" / "benchmark.jsonl"
 CORPUS_DIR = PROJECT_ROOT / "data" / "corpus"
@@ -23,11 +24,8 @@ def load_inputs():
         for line in BENCHMARK_PATH.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    manifest = json.loads((CORPUS_DIR / "manifest.json").read_text(encoding="utf-8"))
-    manifest_files = {item["file"] for item in manifest["documents"]}
-    corpus_files = {path.name for path in CORPUS_DIR.glob("*.md")}
-    if manifest_files != corpus_files:
-        raise ValueError("Corpus Markdown files do not match manifest.json")
+    _, corpus_sources = load_corpus_sources(CORPUS_DIR)
+    corpus_files = {item["file"] for _, item in corpus_sources}
 
     required_fields = {
         "id",
@@ -55,7 +53,7 @@ def load_inputs():
 
 def score_result(case: dict, result: dict) -> dict:
     retrieved = {
-        doc.metadata.get("filename", "")
+        doc.metadata.get("source_path", doc.metadata.get("filename", ""))
         for doc in result.get("relevant_docs", [])
     }
     expected_sources = set(case["expected_sources"])

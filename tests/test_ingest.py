@@ -1,7 +1,7 @@
 """Markdown corpus ingestion and chunking tests."""
 from config.settings import CHUNK_SIZE
 from kb_core.chunking import chunk_document
-from kb_core.ingest import parse_document
+from kb_core.ingest import load_corpus_sources, parse_document
 
 
 def test_parse_markdown_adds_stable_source_metadata(tmp_path):
@@ -12,7 +12,27 @@ def test_parse_markdown_adds_stable_source_metadata(tmp_path):
 
     assert "连续工作满12个月" in text
     assert metadata["filename"] == "policy.md"
+    assert metadata["source_path"] == "policy.md"
     assert len(metadata["source_id"]) == 16
+
+
+def test_nested_corpus_sources_use_relative_paths(tmp_path):
+    source_dir = tmp_path / "enterprise_hr"
+    source_dir.mkdir()
+    source = source_dir / "policy.md"
+    source.write_text("# 员工手册", encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(
+        '{"documents":[{"file":"enterprise_hr/policy.md"}]}',
+        encoding="utf-8",
+    )
+
+    _, sources = load_corpus_sources(tmp_path)
+    text, metadata = parse_document(
+        sources[0][0], sources[0][0].relative_to(tmp_path).as_posix()
+    )
+
+    assert "员工手册" in text
+    assert metadata["source_path"] == "enterprise_hr/policy.md"
 
 
 def test_parse_rejects_non_markdown(tmp_path):

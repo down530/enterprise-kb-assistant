@@ -1,6 +1,5 @@
-"""Build the pinned public annual-leave corpus into ChromaDB."""
+"""Build the source-verified Markdown corpus into ChromaDB."""
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -10,41 +9,36 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from config.settings import CHUNK_SIZE
 from kb_core.chunking import chunk_document
 from kb_core.embedding import LocalEmbeddingModel
-from kb_core.ingest import parse_document
+from kb_core.ingest import load_corpus_sources, parse_document
 from kb_core.vector_store import VectorStoreManager
 
 EMBEDDING_BATCH_SIZE = 32
 
 
 def build_knowledge_base(data_dir: Path, force_rebuild: bool = False) -> int:
-    files = sorted(data_dir.glob("*.md"))
-    if not files:
+    if not any(data_dir.rglob("*.md")):
         raise FileNotFoundError(f"No Markdown corpus found in {data_dir}")
 
-    manifest_path = data_dir / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    provenance = {
-        item["file"]: item
-        for item in manifest["documents"]
-    }
-    if set(provenance) != {path.name for path in files}:
-        raise ValueError("Corpus Markdown files do not match manifest.json")
+    manifest, sources = load_corpus_sources(data_dir)
 
     store = VectorStoreManager()
     if force_rebuild:
         store.reset_collection()
     embedding_model = LocalEmbeddingModel()
 
-    for path in files:
-        text, metadata = parse_document(path)
+    for path, provenance in sources:
+        source_path = path.relative_to(data_dir).as_posix()
+        text, metadata = parse_document(path, source_path)
         metadata.update(
             {
                 key: value
-                for key, value in provenance[path.name].items()
+                for key, value in provenance.items()
                 if key != "file"
             }
         )
-        metadata["retrieved_on"] = manifest["retrieved_on"]
+        metadata["retrieved_on"] = provenance.get(
+            "retrieved_on", manifest["retrieved_on"]
+        )
         chunks = chunk_document(text, metadata)
         for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
             batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
@@ -52,10 +46,10 @@ def build_knowledge_base(data_dir: Path, force_rebuild: bool = False) -> int:
                 [chunk.page_content for chunk in batch]
             ).tolist()
             store.add_documents(batch, embeddings, chunk_offset=start)
-        print(f"{path.name}: {len(chunks)} chunks")
+        print(f"{source_path}: {len(chunks)} chunks")
 
     total = store.get_stats()["total_chunks"]
-    print(f"Built {total} chunks from {len(files)} official documents.")
+    print(f"Built {total} chunks from {len(sources)} corpus documents.")
     print(
         f"Chunking: {CHUNK_SIZE} characters, "
         f"{EMBEDDING_BATCH_SIZE} embedding inputs per batch."
